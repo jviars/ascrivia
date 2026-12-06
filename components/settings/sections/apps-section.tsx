@@ -15,7 +15,7 @@ import { AppPage } from "@/components/settings/apps/app-page"
 import { AppChip } from "@/components/settings/apps/parts"
 import { Button } from "@/components/ui/button"
 import { useApps } from "@/hooks/use-apps"
-import { APP_CATEGORIES, appDef, appsIn, isAppId } from "@/lib/apps/registry"
+import { APP_CATEGORIES, appDef, appsIn, isAppId, needsLine } from "@/lib/apps/registry"
 import type { AppsReply } from "@/lib/apps/views"
 
 function Grid({ reply }: { reply: AppsReply }) {
@@ -54,6 +54,7 @@ function Grid({ reply }: { reply: AppsReply }) {
                         </span>
                       </span>
                       <span className="block text-[13px] leading-snug text-muted-foreground">{def.summary}</span>
+                      {needsLine(def) ? <span className="block text-[12.5px] font-medium leading-snug text-muted-foreground">{needsLine(def)}</span> : null}
                     </span>
                   </Link>
                 </li>

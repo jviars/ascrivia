@@ -26,10 +26,10 @@ export type AppId =
   | "dictionary"
   | "languagetool"
 
-export type AppCategory = "Email and notifications" | "Calendars and feeds" | "Backups" | "Writing tools" | "Chat"
+export type AppCategory = "Email and notifications" | "Automations" | "Calendars and feeds" | "Backups" | "Writing tools" | "Chat"
 
-/** The order the Apps grid lists the categories in. */
-export const APP_CATEGORIES: AppCategory[] = ["Email and notifications", "Chat", "Calendars and feeds", "Writing tools", "Backups"]
+/** The order the Apps grid lists the categories in. Automations are the ones that run on their own, through another app. */
+export const APP_CATEGORIES: AppCategory[] = ["Email and notifications", "Automations", "Chat", "Calendars and feeds", "Writing tools", "Backups"]
 
 export type FieldType =
   // One line of text.
@@ -169,7 +169,7 @@ export const APPS: AppDef[] = [
   {
     id: "email-notifications",
     name: "Email me",
-    category: "Email and notifications",
+    category: "Automations",
     kind: "personal",
     needs: ["email"],
     summary: "Get an email when something happens for you, as it happens or once a day.",
@@ -209,7 +209,7 @@ export const APPS: AppDef[] = [
   {
     id: "weekly-recap",
     name: "Sunday recap",
-    category: "Email and notifications",
+    category: "Automations",
     kind: "personal",
     needs: ["email"],
     summary: "A Sunday morning email with the circle’s week and yours.",
@@ -527,3 +527,7 @@ export const hasPersonalSwitch = (app: Pick<AppDef, "kind" | "alsoPersonal">): b
 
 /** The apps of one category, in the order they're declared. */
 export const appsIn = (category: AppCategory): AppDef[] => APPS.filter((app) => app.category === category)
+
+/** What an app works through, in words for its card and page: "Needs Email (Resend)". Null when it needs nothing. */
+export const needsLine = (app: Pick<AppDef, "needs">): string | null =>
+  app.needs && app.needs.length > 0 ? `Needs ${app.needs.map((id) => appDef(id).name).join(" and ")}` : null

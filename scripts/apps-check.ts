@@ -13,7 +13,7 @@ import { readFileSync, existsSync } from "node:fs"
 import { createServer, type Server } from "node:http"
 import type { AddressInfo } from "node:net"
 import { checkFields, endingOf, missingFields, viewFields } from "../lib/apps/fields"
-import { APP_CATEGORIES, APP_IDS, APPS, appDef, appsIn, hasPersonalSwitch, isAppId, type AppId } from "../lib/apps/registry"
+import { APP_CATEGORIES, APP_IDS, APPS, appDef, appsIn, hasPersonalSwitch, isAppId, needsLine, type AppId } from "../lib/apps/registry"
 import { createMemoryDb, type CloudDb } from "../lib/cloud/local-db"
 import { HOUSE_USER_ID } from "../lib/community/groups"
 import type { Notification } from "../lib/community/types"
@@ -110,6 +110,18 @@ async function main() {
     }
     assert.equal(APPS.filter((app) => app.category === "Chat").length, 1)
     assert.equal(APP_CATEGORIES.flatMap((category) => appsIn(category)).length, 11, "every app is in a category that's listed")
+  })
+
+  await test("automations run through another app, and every app that needs one says which", () => {
+    assert.deepEqual(appsIn("Automations").map((app) => app.id), ["email-notifications", "weekly-recap"])
+    for (const app of appsIn("Automations")) assert.ok(app.needs && app.needs.length > 0, `${app.id} is an automation, so it runs through another app`)
+    assert.equal(needsLine(appDef("email-notifications")), "Needs Email (Resend)")
+    assert.equal(needsLine(appDef("kindle")), "Needs Email (Resend)")
+    assert.equal(needsLine(appDef("calendar")), null)
+    const grid = readFileSync(new URL("../components/settings/sections/apps-section.tsx", import.meta.url), "utf8")
+    const page = readFileSync(new URL("../components/settings/apps/app-page.tsx", import.meta.url), "utf8")
+    assert.match(grid, /needsLine\(def\)/, "a card says what its app needs")
+    assert.match(page, /needsLine\(def\)/, "an app's page says what it needs")
   })
 
   await test("the two kinds of app, and what each needs", () => {

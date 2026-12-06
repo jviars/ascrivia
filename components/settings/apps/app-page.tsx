@@ -13,7 +13,7 @@ import { AppChip, Problem } from "@/components/settings/apps/parts"
 import { PANELS } from "@/components/settings/apps/panels"
 import type { AppPanelProps } from "@/components/settings/apps/types"
 import { Button } from "@/components/ui/button"
-import { APP_IDS, type AppDef } from "@/lib/apps/registry"
+import { APP_IDS, needsLine, type AppDef } from "@/lib/apps/registry"
 import type { AppState } from "@/lib/apps/views"
 import { formatRelativeTime } from "@/lib/community/text"
 
@@ -64,6 +64,12 @@ export function AppPage({ def, state, canManage, set, reload }: AppPanelProps) {
             <span>{def.category}</span>
             <span aria-hidden="true">·</span>
             <span>{def.kind === "personal" ? "Each writer turns it on for themselves" : def.alsoPersonal ? "The owner sets it up; each writer turns it on for themselves" : "The owner sets it up for everyone"}</span>
+            {needsLine(def) ? (
+              <>
+                <span aria-hidden="true">·</span>
+                <span>{needsLine(def)}</span>
+              </>
+            ) : null}
           </p>
           <AppChip def={def} state={state} owner={canManage} />
         </div>
