@@ -1,0 +1,10 @@
+# For `npm run dev:stack` (scripts/dev-stack.mjs): the circle's database and sign-in service from
+# docker-compose.yml, on ports of this computer, so `npm run dev` can reach them. The script picks the
+# ports and writes them, with the secrets, to .env.local.
+services:
+  db:
+    ports:
+      - "127.0.0.1:${ASCRIVIA_DEV_DB_PORT:-5432}:5432"
+  auth:
+    ports:
+      - "127.0.0.1:${ASCRIVIA_DEV_AUTH_PORT:-9999}:9999"

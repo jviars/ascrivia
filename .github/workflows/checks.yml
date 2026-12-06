@@ -1,0 +1,86 @@
+# Lint, types and every test suite, and a whole circle started from scratch, on each push and pull
+# request. Releases go out only when a version tag is pushed (release.yml), so tag a commit whose
+# checks passed; GitHub emails whoever pushed a red run.
+name: Checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Types
+        run: npm run typecheck
+
+      - name: Tests
+        run: npm test
+
+  # A whole circle, as the Railway template makes it (docker-compose.yml, built from this commit's
+  # Dockerfile): it must start, bring a brand-new database up to date and reach "set up your circle"
+  # on its own, with sign-in answering through the circle's own address.
+  instance:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+
+      - name: Start a circle
+        run: npm run instance
+
+      - name: Ready for its owner
+        run: |
+          curl -sf http://localhost:8080/api/setup | tee setup.json
+          echo
+          node -e 'const s = require("./setup.json"); if (!s.ready || !s.needsOwner) process.exit(1)'
+
+      # A stranger who finds a new circle first can't set it up: a wrong code is refused, and the code the
+      # server prints in its log (and that npm run instance prints) is the one made from JWT_SECRET.
+      - name: Setting up needs the setup code
+        run: |
+          status=$(curl -s -o refused.json -w '%{http_code}' -X POST -H 'content-type: application/json' -d '{"setupCode":"AAAA-AAAA-AAAA"}' http://localhost:8080/api/setup/owner)
+          cat refused.json
+          echo
+          test "$status" = 403
+          code=$(node --input-type=module -e 'import { readFileSync } from "node:fs"; import { setupCodeFor } from "./scripts/setup-code.mjs"; console.log(setupCodeFor({ JWT_SECRET: /^JWT_SECRET=(.*)$/m.exec(readFileSync(".env.instance", "utf8"))[1] }))')
+          docker compose --env-file .env.instance logs ascrivia | grep -F "This circle has no owner yet. Set it up at http://localhost:8080/setup#code=$code"
+
+      - name: Sign-in answers through the circle
+        run: |
+          curl -sf http://localhost:8080/auth/v1/settings | tee settings.json
+          echo
+          node -e 'const s = require("./settings.json"); if (s.disable_signup !== true) process.exit(1)'
+
+      - name: Restarts cleanly
+        run: |
+          docker compose --env-file .env.instance restart ascrivia
+          for _ in $(seq 1 60); do curl -sf http://localhost:8080/api/health && exit 0; sleep 3; done
+          exit 1
+
+      - if: failure()
+        run: docker compose --env-file .env.instance logs --tail 200

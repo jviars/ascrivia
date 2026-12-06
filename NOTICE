@@ -1,0 +1,64 @@
+Ascrivia
+Copyright (C) 2026 Joshua Viars
+
+Ascrivia is free software: you can redistribute it and/or modify it under the terms of the GNU
+Affero General Public License as published by the Free Software Foundation, version 3 of the
+License only (AGPL-3.0-only), with the additional terms below. The full text of the license is in
+the LICENSE file.
+
+Ascrivia is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even
+the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU Affero
+General Public License for more details.
+
+Source code: https://github.com/jviars/ascrivia
+
+Whoever sets up a circle in Ascrivia also agrees to the Ascrivia Terms (the TERMS file), which the
+app shows during setup.
+
+
+ADDITIONAL TERMS UNDER SECTION 7 OF THE GNU AFFERO GENERAL PUBLIC LICENSE
+
+The copyright holder adds these terms to all of Ascrivia, as section 7 of the license allows. They
+apply to every copy and every modified version.
+
+1. No responsibility for your data or for what you do with the software (section 7(a)). These
+   terms disclaim warranty and limit liability further than sections 15 and 16 of the license, to
+   the fullest extent permitted by applicable law.
+
+   Ascrivia is software you install and run yourself, on hosting, database and other accounts that
+   you own and control. The copyright holder and contributors do not host, operate, monitor or back
+   up your deployment and have no access to anything stored in it.
+
+   (a) Your data. You alone are responsible for your deployment and for all data stored in it or
+       passing through it, including the writing, manuscripts, images and messages of everyone who
+       uses it. The copyright holder and contributors are not liable for any loss, corruption,
+       theft, exposure, unauthorized access to or disclosure of any data, including lost or exposed
+       writing, however it happens, including through defects, security vulnerabilities,
+       misconfiguration, updates, migrations, or failed or missing backups.
+
+   (b) Your use. You alone are responsible for everything done with the software and for its
+       results, including what is written, shared, published, exported, imported or emailed with
+       it, and who is invited to use it. Keep your own copies of writing that matters to you.
+
+   (c) Other people's services. The software runs on and connects to services run by others, such
+       as hosting and database providers (for example Railway) and email providers (for example
+       Resend). Your use of them is governed by your agreements with them. The copyright holder and
+       contributors are not responsible for those services, their availability, their charges or
+       how they handle your data.
+
+   (d) Laws that apply to you. The copyright holder and contributors are not responsible for
+       whether your use of the software follows the laws that apply to you, including laws on
+       privacy and data protection, copyright and email. Nothing in the software or its
+       documentation is legal or other professional advice.
+
+2. Modified versions (section 7(c)). A modified version must be marked in reasonable ways as
+   different from the original, and must not be presented as an official Ascrivia release.
+
+3. Names and logos (section 7(e)). The license grants no rights under trademark law to the name
+   "Ascrivia", the Ascrivia logo or any other Ascrivia mark. Unmodified copies of Ascrivia, as
+   published by the copyright holder, may keep and show them. Anyone who distributes a modified
+   version, or offers one to others as a service, must not use them to name, promote or sell it,
+   except to say truthfully that it is based on Ascrivia.
+
+If any of these terms is held unenforceable, the rest stay in effect, and that term applies to the
+fullest extent the law allows.

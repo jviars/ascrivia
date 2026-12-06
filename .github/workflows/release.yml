@@ -1,0 +1,103 @@
+name: Release
+
+# Publishes the images every circle on Railway runs, when a version tag is pushed:
+#
+#   git tag v0.5.0 && git push origin v0.5.0
+#
+#   ghcr.io/jviars/ascrivia:0.5.0, and :latest       the ascrivia service (the root Dockerfile)
+#   ghcr.io/jviars/ascrivia-db:0.5.0, and :pg17      the db service (deploy/postgres), only when it changed
+#
+# Circles run the moving tags (latest, and pg17 for the db's Postgres version), so every release
+# installs itself whatever its number, 0.6.0 and 1.0.0 included. The moving tags only go to the
+# highest version, so a fix released for an older line (0.4.9 after 0.5.0) doesn't take circles back.
+# See deploy/README.md, "Updates". (From Crewtavo's release workflow.)
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  images:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Version
+        id: version
+        env:
+          DB_IMAGE: ghcr.io/${{ github.repository }}-db
+        run: |
+          echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+          # The db's moving tag names its Postgres major version: a circle can't move to a new one
+          # unattended (its data has to be upgraded), so a new major gets a new tag (pg18).
+          postgres=$(sed -nE 's/^FROM .*postgres:([0-9]+)\..*/\1/p' deploy/postgres/Dockerfile)
+          if [ -z "$postgres" ]; then
+            echo "No Postgres version in the FROM line of deploy/postgres/Dockerfile" >&2
+            exit 1
+          fi
+          echo "db_tag=pg$postgres" >> "$GITHUB_OUTPUT"
+          # A new database image restarts every circle's database, so publish one only when
+          # deploy/postgres changed since the previous release (or there's none yet), or when its
+          # moving tag doesn't exist yet.
+          previous=$(git describe --tags --abbrev=0 --match 'v[0-9]*.[0-9]*.[0-9]*' "$GITHUB_REF_NAME^" 2>/dev/null || true)
+          if [ -z "$previous" ] || ! git diff --quiet "$previous" "$GITHUB_REF_NAME" -- deploy/postgres \
+            || ! docker buildx imagetools inspect "$DB_IMAGE:pg$postgres" > /dev/null 2>&1; then
+            echo "db=true" >> "$GITHUB_OUTPUT"
+          fi
+          echo "Previous release: ${previous:-none}"
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64
+          push: true
+          # Built into the app: /api/health and problem reports show which release and commit run.
+          build-args: |
+            ASCRIVIA_VERSION=${{ steps.version.outputs.version }}
+            ASCRIVIA_COMMIT=${{ github.sha }}
+          tags: ghcr.io/${{ github.repository }}:${{ steps.version.outputs.version }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.version=${{ steps.version.outputs.version }}
+            org.opencontainers.image.revision=${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - if: steps.version.outputs.db
+        uses: docker/build-push-action@v6
+        with:
+          context: deploy/postgres
+          platforms: linux/amd64
+          push: true
+          tags: ghcr.io/${{ github.repository }}-db:${{ steps.version.outputs.version }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.version=${{ steps.version.outputs.version }}
+            org.opencontainers.image.revision=${{ github.sha }}
+      - name: Move the moving tags
+        env:
+          IMAGE: ghcr.io/${{ github.repository }}
+          VERSION: ${{ steps.version.outputs.version }}
+          DB: ${{ steps.version.outputs.db }}
+          DB_TAG: ${{ steps.version.outputs.db_tag }}
+        run: |
+          # Checked now rather than at the start, in case a higher version was pushed during the build.
+          git fetch --tags --force --quiet
+          highest=$(git tag --list 'v*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1)
+          if [ "$highest" != "$GITHUB_REF_NAME" ]; then
+            echo "$highest is a higher version, so the moving tags stay where they are."
+            exit 0
+          fi
+          docker buildx imagetools create --tag "$IMAGE:latest" "$IMAGE:$VERSION"
+          if [ -n "$DB" ]; then
+            docker buildx imagetools create --tag "$IMAGE-db:$DB_TAG" "$IMAGE-db:$VERSION"
+          fi

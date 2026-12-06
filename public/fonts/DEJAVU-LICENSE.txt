@@ -1,0 +1,6 @@
+DejaVu fonts, copyright (c) 2003 by Bitstream, Inc. All Rights Reserved.
+Bitstream Vera is a trademark of Bitstream, Inc.
+DejaVu changes are in the public domain.
+
+The DejaVu font files in this directory are included so PDF export can draw
+Unicode manuscript text. Full license: https://dejavu-fonts.github.io/License.html

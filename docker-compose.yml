@@ -1,0 +1,100 @@
+# One circle on your own computer: the same three services the Railway template makes (the app, its
+# database and its sign-in service). Only the ascrivia service is published, on this computer alone
+# (ASCRIVIA_BIND); it forwards sign-in to the others, the way it does on Railway. Everything people
+# write lives in the db-data volume.
+#
+# `npm run instance` runs it (scripts/instance.mjs): the first time, it writes .env.instance with the
+# two secrets (POSTGRES_PASSWORD, and JWT_SECRET: 64 hex characters), then starts everything with
+# `docker compose --env-file .env.instance up --build --detach` and waits until the circle answers.
+# Keep .env.instance: the database and every sign-in depend on it. APP_URL there is the circle's
+# address if it isn't http://localhost:8080, and ASCRIVIA_PORT its port on this computer.
+#
+# `npm run dev:stack` starts only db and auth from this file, on ports of this computer, for
+# `npm run dev` (deploy/dev-stack.yml).
+
+name: ascrivia
+
+x-db-password: &db-password ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD (see the top of docker-compose.yml)}
+x-jwt-secret: &jwt-secret ${JWT_SECRET:?set JWT_SECRET (see the top of docker-compose.yml)}
+
+services:
+  db:
+    build: deploy/postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_PASSWORD: *db-password
+      POSTGRES_HOST: /var/run/postgresql
+      POSTGRES_PORT: 5432
+      PGPORT: 5432
+      POSTGRES_DB: postgres
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres", "-h", "localhost"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  # From Docker Hub: anonymous pulls from public.ecr.aws, where the Railway template takes it, fail on
+  # GitHub's runners ("Data limit exceeded"). Same image, same digest.
+  auth:
+    image: supabase/gotrue:v2.197.0
+    restart: unless-stopped
+    depends_on: { db: { condition: service_healthy } }
+    environment:
+      GOTRUE_API_HOST: 0.0.0.0
+      GOTRUE_API_PORT: 9999
+      # Links in the sign-in service's answers point at the circle's own address, which forwards
+      # /auth/v1 here.
+      API_EXTERNAL_URL: ${APP_URL:-http://localhost:8080}/auth/v1
+      GOTRUE_DB_DRIVER: postgres
+      GOTRUE_DB_DATABASE_URL: postgres://supabase_auth_admin:${POSTGRES_PASSWORD}@db:5432/postgres
+      GOTRUE_SITE_URL: ${APP_URL:-http://localhost:8080}
+      GOTRUE_URI_ALLOW_LIST: ${APP_URL:-http://localhost:8080}/**
+      # People join a circle by invite: the circle's server makes their accounts, already confirmed,
+      # so the sign-in service needs no email of its own.
+      GOTRUE_DISABLE_SIGNUP: "true"
+      GOTRUE_EXTERNAL_EMAIL_ENABLED: "true"
+      GOTRUE_MAILER_AUTOCONFIRM: "true"
+      GOTRUE_MAILER_OTP_EXP: 86400
+      GOTRUE_PASSWORD_MIN_LENGTH: 8
+      GOTRUE_EXTERNAL_PHONE_ENABLED: "false"
+      GOTRUE_EXTERNAL_ANONYMOUS_USERS_ENABLED: "false"
+      GOTRUE_JWT_SECRET: *jwt-secret
+      GOTRUE_JWT_EXP: 3600
+      GOTRUE_JWT_AUD: authenticated
+      GOTRUE_JWT_ADMIN_ROLES: service_role
+      GOTRUE_JWT_DEFAULT_GROUP_NAME: authenticated
+
+  ascrivia:
+    build:
+      context: .
+      # Which release and commit this is, for /api/health and problem reports (npm run instance passes
+      # the commit; without a version it's package.json's).
+      args:
+        ASCRIVIA_VERSION: ${ASCRIVIA_VERSION:-}
+        ASCRIVIA_COMMIT: ${ASCRIVIA_COMMIT:-}
+    restart: unless-stopped
+    depends_on:
+      db: { condition: service_healthy }
+      auth: { condition: service_started }
+    # Only on this computer (ASCRIVIA_BIND), for a web server in front to forward to: the server
+    # believes X-Forwarded-For only from Docker's network and this machine (server/visitor.ts).
+    ports:
+      - "${ASCRIVIA_BIND:-127.0.0.1}:${ASCRIVIA_PORT:-8080}:8080"
+    # Optional settings (email through Resend, a way back in, a setup code of your own): add them to
+    # .env.instance. Without ASCRIVIA_SETUP_CODE, the setup code is made from JWT_SECRET, and
+    # npm run instance prints the setup link with it (scripts/setup-code.mjs).
+    env_file:
+      - path: .env.instance
+        required: false
+    environment:
+      PORT: 8080
+      APP_URL: ${APP_URL:-http://localhost:8080}
+      JWT_SECRET: *jwt-secret
+      DATABASE_URL: postgres://postgres:${POSTGRES_PASSWORD}@db:5432/postgres
+      SUPABASE_AUTH_URL: http://auth:9999
+      ASCRIVIA_PLATFORM: compose
+
+volumes:
+  db-data:

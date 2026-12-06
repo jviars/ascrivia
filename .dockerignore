@@ -1,0 +1,31 @@
+# What the image (Dockerfile) doesn't build from: installed packages and earlier builds (it makes its
+# own), secrets, other checkouts, and files the app never reads. The db image builds from
+# deploy/postgres on its own.
+**/node_modules
+.next
+dist
+*.tsbuildinfo
+next-env.d.ts
+.git
+.github
+.claude
+.railway
+.env
+.env.*
+.dev.vars
+*.log
+coverage
+snapshots
+src-tauri
+.wrangler
+.vercel
+.open-next
+supabase/.temp
+supabase/.branches
+deploy
+docs
+docker-compose.yml
+README.md
+AGENTS.md
+CONTRIBUTING.md
+RELEASE_CHECKLIST.md
