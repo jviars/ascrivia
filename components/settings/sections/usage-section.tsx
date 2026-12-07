@@ -22,7 +22,7 @@ import { MembersPanel, SharePanel, StoragePanel } from "@/components/usage/room-
 import { RailwayLink } from "@/components/usage/usage-bits"
 import { Button } from "@/components/ui/button"
 import { getUsage } from "@/lib/auth/circle-settings"
-import { estimatedBillRange } from "@/lib/hosting"
+import { estimatedBillRange, RAILWAY_PLANS } from "@/lib/hosting"
 import { notifyFailure, notifyInfo, notifySuccess } from "@/lib/notify"
 import type { UsageReport } from "@/lib/usage"
 
@@ -66,7 +66,8 @@ function EstimatePanel({ report }: { report: UsageReport }) {
         database and sign-in, so it’s only roughly right.
       </p>
       <p className="text-sm text-muted-foreground">
-        Railway’s Hobby plan is $5 a month and includes $5 of usage, so a circle this size pays about {usdWhole(bill.low)}{bill.high > bill.low ? ` to ${usdWhole(bill.high)}` : ""} a month. Split between {writers}{" "}
+        {estimate.high <= RAILWAY_PLANS.free.included ? "Railway’s Free plan, with $5 of usage a month, would cover that. " : ""}
+        Railway’s Hobby plan is $5 a month and includes $5 of usage, so on Hobby a circle this size pays about {usdWhole(bill.low)}{bill.high > bill.low ? ` to ${usdWhole(bill.high)}` : ""} a month. Split between {writers}{" "}
         {writers === 1 ? "writer" : "writers"}, that’s roughly {usd(bill.low / writers)}{bill.high > bill.low ? ` to ${usd(bill.high / writers)}` : ""} each. Connect Railway for the real numbers.
       </p>
       {report.circle.chipIn ? (

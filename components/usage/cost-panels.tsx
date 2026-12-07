@@ -7,6 +7,7 @@
 // Railway takes payments and changes plans itself, so those open Railway's pages.
 
 import { Panel } from "@/components/community/community-shell"
+import { CostsAsOf } from "@/components/guide/railway-costs"
 import { UsageMeter } from "@/components/lamplight"
 import { clockTime, gigabytes, meterSentence, monthDay, plural, sparkSentence, usd } from "@/components/usage/format"
 import { Bar, Callout, RailwayLink, Sparkline } from "@/components/usage/usage-bits"
@@ -163,10 +164,12 @@ export function CostPanel({ report }: { report: UsageReport }) {
             </p>
             <p className="text-xs text-muted-foreground">
               {bill.assumed
-                ? `Railway’s ${o.plan === "trial" ? "trial" : "Free plan"} costs nothing, but the circle needs the ${RAILWAY_PLANS[bill.plan].name} plan to keep running. This is what that comes to: ${usd(RAILWAY_PLANS[bill.plan].price)} for the plan, plus any usage over the ${usd(RAILWAY_PLANS[bill.plan].included)} it includes.`
+                ? `Nothing to pay yet. On Railway’s ${RAILWAY_PLANS[bill.plan].name} plan, this is what it would come to: ${usd(RAILWAY_PLANS[bill.plan].price)} for the plan, plus any usage over the ${usd(RAILWAY_PLANS[bill.plan].included)} it includes. On the Free plan it’s nothing while a month stays within its ${usd(RAILWAY_PLANS.free.included)}.`
                 : `Railway bills ${report.circle.owner ?? "the owner"} one amount: the ${RAILWAY_PLANS[bill.plan].name} plan’s ${usd(RAILWAY_PLANS[bill.plan].price)}, plus any usage over what it includes. Divided equally, at the pace so far.`}
             </p>
           </>
+        ) : o.plan === "free" ? (
+          <p className="text-sm">Railway’s Free plan costs nothing while a month stays within its {usd(RAILWAY_PLANS.free.included)}, so there’s nothing to split.</p>
         ) : null}
         {chipIn ? (
           <figure className="m-0 rounded-2xl bg-overlay/5 px-4 py-3">
@@ -240,8 +243,8 @@ export function WeekPanel({ o }: { o: HostingOverview }) {
 }
 
 const PLAN_WORDS: Record<string, string> = {
-  trial: "Railway’s free trial: 30 days or $5 of credit, whichever runs out first. The circle stops when it ends, unless you choose a plan.",
-  free: "$1 of usage a month, which is less than the circle needs, so Railway stops it partway through the month.",
+  trial: "Railway’s free trial: 30 days or $5 of credit, whichever runs out first. When it ends the circle stops until you choose Free or Hobby, and Railway deletes a stopped trial’s data 30 days later.",
+  free: "$5 of usage a month with no card, which covers a quiet circle. A month that goes past it stops the circle until the next one. The database gets 0.5 GB, there’s no address of your own, and Railway may put the circle to sleep when it’s quiet. Hobby ($5 a month) gives it up to 5 GB, your own address, and keeps it on.",
   hobby: "$5 a month, including $5 of usage. You only pay for usage above that.",
   pro: "$20 a month, including $20 of usage. You only pay for usage above that.",
 }
@@ -251,7 +254,7 @@ export function PlanPanel({ report, primary }: { report: UsageReport; primary: b
   const { pages, hosting } = report
   if (!pages) return null
   const plan = hosting?.plan ?? null
-  const upgradeFirst = plan === "trial" || plan === "free"
+  const upgradeFirst = plan === "trial"
   return (
     <Panel className="space-y-4">
       <div className="space-y-1">
@@ -273,6 +276,7 @@ export function PlanPanel({ report, primary }: { report: UsageReport; primary: b
         <RailwayLink href={pages.usage}>Set a spending limit on Railway</RailwayLink>
       </div>
       <p className="text-xs text-muted-foreground">Railway takes payments and changes plans itself, so these open Railway’s pages.</p>
+      <CostsAsOf />
     </Panel>
   )
 }

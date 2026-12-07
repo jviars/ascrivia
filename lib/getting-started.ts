@@ -14,7 +14,7 @@
 // The words about Railway's prices come from lib/hosting.ts and the README ("What it costs"), never new numbers.
 
 import { appDef, type AppId } from "./apps/registry"
-import { RAILWAY_PAGES, RAILWAY_PLANS, RAILWAY_TRIAL } from "./hosting"
+import { RAILWAY_PAGES, RAILWAY_PLANS, RAILWAY_PRICES_CHECKED, RAILWAY_PRICING_PAGE, RAILWAY_TRIAL } from "./hosting"
 import type { UsagePlatform } from "./usage"
 
 /** The steps a writer can be shown: the owner's, then the member's. */
@@ -242,7 +242,7 @@ export function elsewhereLine(platform: UsagePlatform, onThisComputer: boolean):
 /* ---------- how paying for a circle on Railway works --------------------------------------------- */
 
 export interface CostsPoint {
-  id: "free" | "trial" | "hobby" | "choose" | "limit" | "usage" | "chip"
+  id: "free" | "trial" | "plans" | "choose" | "limit" | "usage" | "chip"
   title: string
   body: string
   /** A Railway page that does what the point says. */
@@ -264,12 +264,12 @@ export interface CostsPages {
  */
 export function costsExplainer(circleName: string, options: { pages?: CostsPages; onUsagePage?: boolean } = {}): CostsPoint[] {
   const pages = options.pages ?? RAILWAY_PAGES
-  const hobby = RAILWAY_PLANS.hobby
+  const { free, hobby } = RAILWAY_PLANS
   return [
     {
       id: "free",
       title: "Ascrivia is free.",
-      body: `Railway runs ${circleName} and bills you, the owner, directly. Nobody else pays anything unless you ask them to chip in.`,
+      body: `Railway runs ${circleName} in your own account, and anything there is to pay is billed to you, the owner. Nobody else pays anything unless you ask them to chip in.`,
     },
     {
       id: "trial",
@@ -277,19 +277,19 @@ export function costsExplainer(circleName: string, options: { pages?: CostsPages
       body: `Railway’s free trial lasts ${RAILWAY_TRIAL.days} days or ${dollars(RAILWAY_TRIAL.credit)} of credit, whichever comes first.`,
     },
     {
-      id: "hobby",
-      title: `After that, it’s Railway’s ${hobby.name} plan.`,
-      body: `It’s ${dollars(hobby.price)} a month and includes ${dollars(hobby.included)} of usage. A quiet circle uses about $2 to $3 of that, so the bill is usually just the ${dollars(hobby.price)}. A busy circle can go a little over, and you pay the difference.`,
+      id: "plans",
+      title: `After that, Railway’s ${free.name} plan covers a quiet circle.`,
+      body: `It includes ${dollars(free.included)} of usage a month with no card, and a quiet circle uses about $2 to $3. A month that goes past it stops the circle until the next one. ${free.name} gives the database 0.5 GB and no address of your own, and Railway may put the circle to sleep when it’s quiet. Railway’s ${hobby.name} plan is ${dollars(hobby.price)} a month and includes ${dollars(hobby.included)} of usage, so the bill is usually just the ${dollars(hobby.price)}, and it adds your own address, up to 5 GB, and a circle that stays on. A busy circle can go a little over, and you pay the difference.`,
     },
     {
       id: "choose",
-      title: `Before the trial ends, choose ${hobby.name} in Railway.`,
-      body: `Otherwise Railway stops the circle’s services when the free credit runs out, and the address stops answering. Railway’s own pages say how long it keeps what’s in a stopped project, and it’s not forever. To bring the circle back, open your workspace’s Billing on Railway, choose the ${hobby.name} plan and add a card, then redeploy the services if Railway doesn’t start them on its own.`,
+      title: "Before the trial ends, choose a plan in Railway.",
+      body: `Railway doesn’t choose one for you. When the trial ends it stops the circle’s services, the address stops answering, and Railway deletes a stopped trial’s data 30 days later. Open your workspace’s plans on Railway and choose ${free.name} (no card) or ${hobby.name} (with a card), then redeploy the services if Railway doesn’t start them on its own.`,
       link: { label: "Choose a plan on Railway", href: pages.upgrade },
     },
     {
       id: "limit",
-      title: "Set a spending limit.",
+      title: `On ${hobby.name}, set a spending limit.`,
       body: "Railway can switch your projects off when a month’s usage reaches an amount you choose, so a busy month never surprises you. The least it allows is $10, and it stops the circle too, so set it well above what the circle normally costs. You can also ask Railway to just email you at a lower amount.",
       link: { label: "Set a spending limit on Railway", href: pages.usage },
     },
@@ -304,6 +304,12 @@ export function costsExplainer(circleName: string, options: { pages?: CostsPages
       body: "Settings → Circle has a note where you can say how, and Usage shows each writer’s share.",
     },
   ]
+}
+
+/** Under Railway's numbers: they were right when this was written, and Railway's page has what's current. */
+export const costsAsOf = {
+  text: `These are Railway’s prices and plans as of ${RAILWAY_PRICES_CHECKED}, when this was written. Railway changes them from time to time, so check its pricing page for what it offers now.`,
+  link: { label: "Railway’s pricing", href: RAILWAY_PRICING_PAGE },
 }
 
 /** The one paragraph a co-owner or member sees on Settings → Usage. */

@@ -20,13 +20,17 @@ export type RailwayPlan = "trial" | "free" | "hobby" | "pro"
 /** Each plan's monthly price and the usage it includes, in dollars. The trial's is a one-time credit. */
 export const RAILWAY_PLANS: Record<RailwayPlan, { name: string; price: number; included: number }> = {
   trial: { name: "Trial", price: 0, included: 5 },
-  free: { name: "Free", price: 0, included: 1 },
+  free: { name: "Free", price: 0, included: 5 },
   hobby: { name: "Hobby", price: 5, included: 5 },
   pro: { name: "Pro", price: 20, included: 20 },
 }
 
 /** Railway's trial: whichever runs out first. */
 export const RAILWAY_TRIAL = { days: 30, credit: 5 }
+
+/** When the plans, prices and limits here were last checked against Railway's pricing page. */
+export const RAILWAY_PRICES_CHECKED = "December 2026"
+export const RAILWAY_PRICING_PAGE = "https://railway.com/pricing"
 
 /** The circle's three services on Railway, in words for people who've never heard of Postgres. */
 export const RAILWAY_SERVICES: Record<string, string> = {
@@ -278,7 +282,7 @@ export function hostingWarnings(o: Omit<HostingOverview, "warnings">): HostingWa
         key: `trial-${step}`,
         level: left <= 3 ? "urgent" : "warning",
         title: `Your Railway trial ${when}`,
-        body: "The circle stops when it does. To keep it running, choose Railway’s Hobby plan: $5 a month, including $5 of usage.",
+        body: "The circle stops when it does, and Railway doesn’t choose a plan for you. To keep it running, choose Free ($5 of usage a month, no card) or Hobby ($5 a month, for your own address and more room) on Railway.",
         note: `says Railway’s trial ${when}. Choose a plan to keep the circle running.`,
         action: "upgrade",
       })
@@ -289,25 +293,27 @@ export function hostingWarnings(o: Omit<HostingOverview, "warnings">): HostingWa
         key: "trial-credit",
         level: "urgent",
         title: "Your Railway trial credit is almost used up",
-        body: `About ${money(trial.creditLeft)} of the $5 is left${days === null ? "" : days <= 0 ? ", less than a day at this rate" : `, about ${plural(days, "day")} at this rate`}. The circle stops when it runs out, so choose Railway’s Hobby plan before then.`,
+        body: `About ${money(trial.creditLeft)} of the $5 is left${days === null ? "" : days <= 0 ? ", less than a day at this rate" : `, about ${plural(days, "day")} at this rate`}. The circle stops when it runs out, so choose Free or Hobby on Railway before then.`,
         note: "says Railway’s trial credit is almost used up. Choose a plan to keep the circle running.",
         action: "upgrade",
       })
     }
   }
 
-  if (plan === "free") {
+  const forecast = o.project?.forecast ?? null
+  // Free covers a quiet circle, but Railway stops it when a month uses up what Free includes.
+  if (plan === "free" && forecast !== null && forecast >= RAILWAY_PLANS.free.included) {
+    const { included } = RAILWAY_PLANS.free
+    const hobby = RAILWAY_PLANS.hobby
     warnings.push({
-      key: "free",
+      key: `free-over:${period}`,
       level: "warning",
-      title: "The circle is on Railway’s Free plan",
-      body: "Free includes $1 of usage a month, less than the circle needs, so Railway stops it partway through the month. Choose the Hobby plan ($5 a month, including $5 of usage) to keep it running.",
-      note: "is on Railway’s Free plan, which is too small to keep it running. Choose a plan.",
+      title: `About ${money(forecast)} of Railway usage this month`,
+      body: `That’s more than the ${money(included)} the Free plan includes, so Railway will stop the circle when it’s used up, until the next month starts. Nothing on its disk is lost. To keep it running, move to Hobby: ${money(hobby.price)} a month, plus any usage over the ${money(hobby.included)} it includes.`,
+      note: `is on track to use about ${money(forecast)} on Railway this month, more than the Free plan’s ${money(included)}, and Railway stops it when that runs out. Choose a plan.`,
       action: "upgrade",
     })
   }
-
-  const forecast = o.project?.forecast ?? null
   if ((plan === "hobby" || plan === "pro") && forecast !== null) {
     const { name, price, included } = RAILWAY_PLANS[plan]
     const over = forecast - included
@@ -331,7 +337,7 @@ export function hostingWarnings(o: Omit<HostingOverview, "warnings">): HostingWa
       key: `disk:${disk.service}:${full >= 0.95 ? 95 : 85}`,
       level: full >= 0.95 ? "urgent" : "warning",
       title: `${diskName(disk.service)} is ${percent}% full`,
-      body: `${disk.usedGb} of ${disk.sizeGb} GB is used. When it’s full, the circle can’t save anything new there. Make the volume on the ${disk.service} service bigger in Railway; Hobby volumes go up to 5 GB, and Pro goes much higher.`,
+      body: `${disk.usedGb} of ${disk.sizeGb} GB is used. When it’s full, the circle can’t save anything new there. Make the volume on the ${disk.service} service bigger in Railway. Each plan has a ceiling: 0.5 GB on the trial and Free plans, 5 GB on Hobby, and 1 TB on Pro.`,
       note: `says its storage is ${percent}% full. Make the volume bigger on Railway so nothing stops saving.`,
       action: "project",
     })
@@ -386,18 +392,18 @@ export interface ProjectedBill {
   /** What Railway bills the owner for the month at the current pace: the plan's price plus usage over what it includes. */
   amount: number
   plan: RailwayPlan
-  /** The circle isn't on this plan yet (it's on the trial or Free): this is what it would need. */
+  /** The circle isn't on this plan yet (it's on the trial): this is what Hobby would come to. */
   assumed: boolean
 }
 
 /**
  * The month's bill at the current pace, for splitting between the writers. Hobby and Pro charge their price
- * plus whatever usage goes over what they include; a circle on the trial or the Free plan has nothing to
- * pay yet but needs Hobby to keep running, so that is what's worked out, said to be assumed. Null when there's
- * no usage to go by.
+ * plus whatever usage goes over what they include; a circle on the trial has nothing to pay yet, so what
+ * Hobby would come to is worked out, said to be assumed. Null when there's no usage to go by, and on the
+ * Free plan, which Railway never bills (it stops the circle instead).
  */
 export function projectedBill(o: Pick<HostingOverview, "plan" | "project">): ProjectedBill | null {
-  if (!o.project) return null
+  if (!o.project || o.plan === "free") return null
   const usage = o.project.forecast ?? o.project.cost
   const assumed = o.plan !== "hobby" && o.plan !== "pro"
   const plan: RailwayPlan = assumed ? "hobby" : (o.plan as RailwayPlan)
@@ -406,8 +412,8 @@ export function projectedBill(o: Pick<HostingOverview, "plan" | "project">): Pro
 }
 
 /**
- * What a rough estimate would come to on the Hobby plan, which is what a circle of this size needs: the
- * plan's price plus any usage over what it includes, at the low and the high end of the guess.
+ * What a rough estimate would come to on the Hobby plan: the plan's price plus any usage over what it
+ * includes, at the low and the high end of the guess. (On the Free plan it's nothing while it fits.)
  */
 export function estimatedBillRange(estimate: Pick<RoughEstimate, "low" | "high">): { low: number; high: number } {
   const { price, included } = RAILWAY_PLANS.hobby

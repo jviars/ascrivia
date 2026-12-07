@@ -74,8 +74,8 @@ export default function AddressSection() {
       <Panel className="space-y-4">
         <h3 className="font-serif text-xl font-medium">Give the circle an address of your own</h3>
         <p className="text-sm text-muted-foreground">
-          By default the circle lives at an address Railway made up. If you own a domain, you can use a part of it instead, like write.yourdomain.com. It’s optional, and nothing
-          here changes until you do the steps on Railway.
+          By default the circle lives at an address Railway made up. If you own a domain, you can use a part of it instead, like write.yourdomain.com. Railway allows this on its Hobby plan
+          and above, not on Free. It’s optional, and nothing here changes until you do the steps on Railway.
         </p>
         <ol className="m-0 list-none space-y-4 p-0" aria-label="How to add your own domain">
           {[

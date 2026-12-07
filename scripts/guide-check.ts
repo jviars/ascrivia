@@ -10,6 +10,7 @@ import { APP_IDS } from "../lib/apps/registry"
 import { createMemoryDb, type CloudDb } from "../lib/cloud/local-db"
 import { HOUSE_USER_ID } from "../lib/community/groups"
 import {
+  costsAsOf,
   costsExplainer,
   elsewhereLine,
   GUIDE_MARKS,
@@ -26,7 +27,7 @@ import {
   type GuideFacts,
   type GuideReply,
 } from "../lib/getting-started"
-import { RAILWAY_PAGES, RAILWAY_PLANS, RAILWAY_TRIAL } from "../lib/hosting"
+import { RAILWAY_PAGES, RAILWAY_PLANS, RAILWAY_PRICES_CHECKED, RAILWAY_PRICING_PAGE, RAILWAY_TRIAL } from "../lib/hosting"
 import { SETTINGS_HREF } from "../lib/settings-links"
 import { readGuide, saveGuide, type GuideDeps, type GuideRecord } from "../lib/server/getting-started"
 import { deriveSecret } from "../lib/server/stack"
@@ -230,9 +231,9 @@ async function main() {
     const points = costsExplainer("Tuesday Writers")
     assert.deepEqual(
       points.map((point) => point.id),
-      ["free", "trial", "hobby", "choose", "limit", "usage", "chip"],
+      ["free", "trial", "plans", "choose", "limit", "usage", "chip"],
     )
-    assert.match(points[0].body, /Railway runs Tuesday Writers and bills you, the owner, directly/)
+    assert.match(points[0].body, /Railway runs Tuesday Writers in your own account, and anything there is to pay is billed to you, the owner/)
     assert.match(points[0].body, /Nobody else pays anything unless you ask them to chip in/)
   })
 
@@ -240,24 +241,39 @@ async function main() {
     const text = costsExplainer("Tuesday Writers").map((point) => `${point.title} ${point.body}`).join("\n")
     assert.match(text, new RegExp(`${RAILWAY_TRIAL.days} days or \\$${RAILWAY_TRIAL.credit} of credit, whichever comes first`))
     assert.match(text, new RegExp(`\\$${RAILWAY_PLANS.hobby.price} a month and includes \\$${RAILWAY_PLANS.hobby.included} of usage`))
-    assert.match(text, /uses about \$2 to \$3 of that/)
+    assert.match(text, /a quiet circle uses about \$2 to \$3\./)
     assert.match(text, /the bill is usually just the \$5/)
     assert.match(text, /A busy circle can go a little over, and you pay the difference/)
     assert.doesNotMatch(text, /costs? (about )?\$2/i, "the circle never costs $2 to $3 a month")
     assert.doesNotMatch(text, /\$2 (to|–|-) ?\$?3 a month/, "that's usage, not the bill")
-    // Nothing about a plan or price that isn't Railway's Hobby ($5, $5 included) or the trial.
+    // Nothing about a plan or price that isn't Railway's Free ($5 included), Hobby ($5, $5 included) or the trial.
     const prices = new Set(text.match(/\$\d+/g))
     assert.deepEqual([...prices].sort(), ["$10", "$2", "$3", "$5"])
+    assert.equal(RAILWAY_PLANS.free.included, 5)
+    const plans = costsExplainer("Tuesday Writers").find((point) => point.id === "plans")!
+    assert.match(plans.title, /After that, Railway’s Free plan covers a quiet circle/)
+    assert.match(plans.body, /It includes \$5 of usage a month with no card/)
+    assert.match(plans.body, /A month that goes past it stops the circle until the next one/)
+    assert.match(plans.body, /Free gives the database 0\.5 GB and no address of your own/)
+    assert.match(plans.body, /it adds your own address, up to 5 GB, and a circle that stays on/)
+  })
+
+  await test("the explainer says when Railway's numbers were checked, and links to Railway's pricing page for what's current", () => {
+    assert.match(costsAsOf.text, new RegExp(`as of ${RAILWAY_PRICES_CHECKED}, when this was written`))
+    assert.match(costsAsOf.text, /check its pricing page for what it offers now/)
+    assert.equal(costsAsOf.link.href, RAILWAY_PRICING_PAGE)
+    assert.equal(RAILWAY_PRICING_PAGE, "https://railway.com/pricing")
   })
 
   await test("the explainer says what happens when the trial ends in the docs' words, and links to Railway's pages", () => {
     const points = costsExplainer("Tuesday Writers")
     const choose = points.find((point) => point.id === "choose")!
-    assert.match(choose.title, /Before the trial ends, choose Hobby in Railway/)
-    assert.match(choose.body, /Railway stops the circle’s services/)
-    assert.match(choose.body, /the address stops answering/)
-    assert.match(choose.body, /Railway’s own pages say how long it keeps what’s in a stopped project, and it’s not forever/)
-    assert.match(choose.body, /open your workspace’s Billing on Railway, choose the Hobby plan and add a card, then redeploy the services/)
+    assert.match(choose.title, /Before the trial ends, choose a plan in Railway/)
+    assert.match(choose.body, /Railway doesn’t choose one for you/)
+    assert.match(choose.body, /it stops the circle’s services, the address stops answering/)
+    assert.match(choose.body, /Railway deletes a stopped trial’s data 30 days later/)
+    assert.match(choose.body, /choose Free \(no card\) or Hobby \(with a card\), then redeploy the services/)
+    assert.match(points.find((point) => point.id === "limit")!.title, /On Hobby, set a spending limit/)
     assert.equal(choose.link?.href, RAILWAY_PAGES.upgrade)
     assert.equal(points.find((point) => point.id === "limit")?.link?.href, RAILWAY_PAGES.usage)
     assert.match(points.find((point) => point.id === "limit")!.body, /set it well above what the circle normally costs/)
@@ -291,6 +307,8 @@ async function main() {
       ...steps().flatMap((step) => [step.title, step.why, step.button]),
       ...steps({ role: null, facts: { appsOn: ["email-notifications", "push"] } }).flatMap((step) => [step.title, step.why, step.button]),
       ...costsExplainer("Tuesday Writers").flatMap((point) => [point.title, point.body]),
+      costsAsOf.text,
+      costsAsOf.link.label,
       memberPaysLine("Tuesday Writers", "Mara"),
       memberPaysLine("Tuesday Writers", null),
       memberCostsParagraph("Tuesday Writers", "Mara"),

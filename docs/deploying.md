@@ -32,8 +32,9 @@ In Railway, a circle is one project with three boxes. Click a box to open the se
 **Deployments** tab shows what's running and has a **Redeploy** button, **Variables** holds its
 settings, and **Settings → Networking** shows its address. A healthy service says **Active**.
 
-You pay Railway directly: about $2 to $3 a month for a quiet circle (the README has the numbers), on
-Railway's Hobby plan ($5 a month, including $5 of usage) after its free 30-day trial. Settings →
+The hosting is Railway's, on your own account. After its free 30-day trial, Railway's Free plan ($5 of
+usage a month, no card) covers a quiet circle, which uses about $2 to $3 (the README has the numbers);
+its Hobby plan ($5 a month, including $5 of usage) adds your own address and more room. Settings →
 Usage shows the real figure. See [Usage and the Railway connection](#usage-and-the-railway-connection).
 
 Making or changing the template is for whoever maintains Ascrivia: see [deploy/README.md](../deploy/README.md).
@@ -199,8 +200,8 @@ itself, and the page takes it out of the address as soon as it opens.
    saved them another way. They are the way back in if you forget your password and the circle can't
    send email. **Settings → Your account** shows how many are left and makes a new set.
 3. You land on your desk, where a **Getting started** list walks you through the rest. On Railway it
-   starts with how paying for the circle works (the free trial, then the $5 Hobby plan, a spending
-   limit and Settings → Usage); members get their own shorter list. Hide it whenever you like, and
+   starts with how paying for the circle works (the free trial, then Railway's Free plan or the $5
+   Hobby plan, a spending limit and Settings → Usage); members get their own shorter list. Hide it whenever you like, and
    bring it back from **Settings → About**. Invite your friends from **Settings → People**: make an invite link (it
    lasts a day, a week or 30 days, and lets in one, up to five or up to 15 people), copy it, and send
    it. A friend opens `/join/<code>`, sees who invited them, and picks a pen name, an email and a
@@ -317,7 +318,7 @@ link to copy and send by text instead, and nothing pretends to email. With email
 - and email the owners the problems friends report and the errors their browsers hit (they are kept in
   **Settings → Inbox** either way, and never leave the circle).
 
-**Why not Gmail?** Railway blocks outgoing mail servers (SMTP) on its trial and Hobby plans, so a
+**Why not Gmail?** Railway blocks outgoing mail servers (SMTP) on its trial, Free and Hobby plans, so a
 mailbox can't send from there. Ascrivia sends through [Resend](https://resend.com)'s web API, which
 works on every plan and with Docker. Resend can only send from a domain you've verified in it, so the
 sender can't be a Gmail, Yahoo, Outlook or iCloud address.
@@ -487,9 +488,10 @@ maker included, so backups are yours to keep. Be clear about what protects what:
 - **The Backups app** (Settings → Apps → Backups) copies the whole circle every night to storage you
   own, locked with a passphrase, and keeps the newest few. It is the one that needs no remembering,
   and it works on every Railway plan and with Docker. See [The Backups app](#the-backups-app).
-- **Railway's volume backups need its Pro plan.** On the trial and Hobby plans, Railway doesn't offer
-  them (turn them on by opening the volume on the `db` service and choosing **Backups**, if you have
-  Pro). Without them, or the Backups app, a lost volume or a deleted project takes the writing with it.
+- **Railway's own volume backups** (open the volume on the `db` service and choose **Backups**) can be
+  made by hand or on a schedule. They stay in the same Railway project and restore only into it, so
+  they're no help if the project or the account is lost. Without the Backups app, a deleted project
+  takes the writing with it.
 - **Every writer can keep their own copies**, on any plan: in the editor's settings, under **Your
   projects**, **Download backup** saves a project and its history as a `.quill` file, and it can be
   imported again from the same place. Ask everyone to do this for what matters, now and then.
@@ -729,8 +731,8 @@ like, to Docker on your own computer or any server.
 | Emails aren't arriving | In Settings → Apps → Email (Resend), press **Send a test email**. Check the domain says **Verified** in Resend and the key isn't limited to another domain, then look in spam. The free plan sends 100 emails a day. Until email works, copy the links from Settings → People instead. |
 | Writing together shows "reconnecting" | A restart or update closes the rooms for a moment, and browsers reconnect on their own. If it stays, check **Replicas** is 1, and, behind your own web server, that WebSockets pass through. |
 | Everyone was signed out, or email and Railway stopped working | `JWT_SECRET` changed. Put the old one back on the **ascrivia** service and redeploy. If you have no copy, you have to sign in again, and set up email and the Railway connection again. |
-| The circle stopped on Railway | The trial may have ended. Choose a plan on Railway at once (Usage links to it). Lucy warns the owner and co-owners 7, 3 and 1 days before, once Railway is connected. |
-| A disk is nearly full | Make the volume on the `db` service bigger in Railway. On the Hobby plan volumes go up to 5 GB. |
+| The circle stopped on Railway | The trial may have ended, or a month on the Free plan used more than its $5. Choose a plan on Railway at once (Usage links to it) and redeploy; a stopped trial's data is deleted 30 days after it ends. Lucy warns the owner and co-owners 7, 3 and 1 days before, once Railway is connected. |
+| A disk is nearly full | Make the volume on the `db` service bigger in Railway. Volumes go up to 0.5 GB on the trial and Free plans, 5 GB on Hobby and 1 TB on Pro. |
 | Usage says **Connect Railway again** | Railway stopped accepting the connection (it was removed there, or expired). Press the button again. |
 | You don't know what version is running | `https://your-address/api/health`, or Settings → About. |
 

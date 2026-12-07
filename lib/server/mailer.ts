@@ -1,7 +1,7 @@
 // Email, for circles that have it. It's optional and off until the owner connects it: everything that
 // would email (problem reports, new chapters) still works without, and nothing pretends to send.
 //
-// Mail goes out through Resend's HTTP API only. Railway's trial and Hobby plans block mail servers
+// Mail goes out through Resend's HTTP API only. Railway's trial, Free and Hobby plans block mail servers
 // (SMTP), so a mailbox's own server isn't an option there; Resend works on every plan.
 //
 // The key and from address are the ones the owner saved in Settings → Apps → Email (encrypted in the database,

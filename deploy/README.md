@@ -15,8 +15,8 @@ The same circle is described three ways, which have to stay in step:
 
 ## What the template contains
 
-Three services, which fits every Railway plan's limit on services per project (the free trial
-allows 5). Only `ascrivia` gets a public address; it forwards sign-in (`/auth/v1`) to `auth` over
+Three services, which fits every Railway plan's limit on services per project (the Free plan
+allows 3, the trial 5). Only `ascrivia` gets a public address; it forwards sign-in (`/auth/v1`) to `auth` over
 Railway's private network and talks to `db` directly. The secrets (the circle's `JWT_SECRET`, the
 database password and the setup code) come from Railway's template functions, so every deploy makes
 its own and the person deploying fills in nothing.
@@ -138,8 +138,10 @@ quiet minutes after starting, nobody signed in), and the images' download sizes:
 That's about 0.12 GB in all, or roughly $1.20 a month at Railway's $10 per GB a month for memory,
 before CPU, disk and traffic. Railway's own graphs will likely show more than a laptop does
 (Crewtavo's Postgres, the same image, sits at about 136 MB there), so plan on $2–3 a month for a
-quiet circle: well inside Hobby's $5 of included usage. Railway's trial ($5 of credit for 30 days)
-runs one for the month; its Free plan ($1 a month) doesn't. The app's memory grows with use (a
+quiet circle: inside the $5 of usage that Railway's Free and Hobby plans each include. Railway's trial
+($5 of credit for 30 days) runs one for the month; after that the Free plan covers it, with 0.5 GB for
+the database, and Hobby adds a custom domain and up to 5 GB (Railway's prices as of December 2026).
+The app's memory grows with use (a
 writing room open, a book export), so the circle's Usage screen, once the owner connects Railway,
 is the real number.
 

@@ -96,14 +96,16 @@ If something isn't ready yet, the address shows a page that says what's happenin
 (**Ascrivia is starting up**, or **Ascrivia needs a little help to start**), instead of an error.
 
 > [!NOTE]
-> **Cost.** You pay Railway directly. Measured on a new circle with nobody writing, its three services
-> hold about 0.12 GB of memory (ascrivia 56 MB, db 56 to 66 MB, auth 10 MB), roughly $1.20 a month at
-> Railway's $10 per GB-month. Railway's own graphs usually show more, so plan on $2 to $3 a month for
-> a quiet circle. That fits Railway's free trial (30 days, $5 of credit) for trying Ascrivia, and
-> Railway's Hobby plan ($5 a month, including $5 of usage) for keeping it running. Railway's Free plan
-> ($1 of usage a month) is too small to keep a circle running. Memory grows when people write
-> together or export a book, so check [Railway's pricing](https://railway.com/pricing) for current
-> numbers.
+> **Cost.** Ascrivia is free; the hosting is Railway's, on your own account. Measured on a new circle
+> with nobody writing, its three services hold about 0.12 GB of memory (ascrivia 56 MB, db 56 to 66 MB,
+> auth 10 MB), roughly $1.20 a month at Railway's $10 per GB-month. Railway's own graphs usually show
+> more, so plan on $2 to $3 a month of usage for a quiet circle. Railway's free trial (30 days or $5 of
+> credit) covers trying Ascrivia. After that, Railway's Free plan ($5 of usage a month, no card) covers
+> a quiet circle: it gives the database 0.5 GB, allows no custom domain, may put the circle to sleep when
+> it's quiet, and stops it until the next month if a month uses more than $5. Railway's Hobby plan ($5 a
+> month, including $5 of usage) adds your own address, up to 5 GB and a circle that stays on. These are
+> Railway's prices as of December 2026. Memory grows when people write together or export a book, so
+> check [Railway's pricing](https://railway.com/pricing) for current numbers.
 >
 > **Settings → Usage** shows the real figure to everyone in the circle: this month so far, where it's
 > heading, what each part used, how full the disk is, and what the bill comes to for each writer if you
@@ -114,8 +116,8 @@ If something isn't ready yet, the address shows a page that says what's happenin
 > catch.
 
 **Email** is optional. Without it, invite links and password reset links are shown for you to copy and
-send by text, and nothing pretends to email. Railway blocks outgoing mail servers (SMTP) on its trial
-and Hobby plans, so Ascrivia sends through [Resend](https://resend.com)'s web API instead: make a free
+send by text, and nothing pretends to email. Railway blocks outgoing mail servers (SMTP) on its trial,
+Free and Hobby plans, so Ascrivia sends through [Resend](https://resend.com)'s web API instead: make a free
 Resend account, verify a domain you own, and paste its API key into **Settings → Apps → Email (Resend)**. Ascrivia
 sends you a test email first and saves the key only once that has gone through. A Gmail address can't
 be the sender, because Resend only sends from a domain you've verified. [docs/deploying.md](docs/deploying.md#email) has the steps.
@@ -131,8 +133,9 @@ database up to date, and takes over only once it works. **Settings → About** s
 run, and the service's **Settings → Source → Configure auto updates** turns updates off or pins a
 version.
 
-**Backups:** Railway's volume backups need its Pro plan, so a circle on the trial or Hobby has no
-automatic ones. The **Backups** app (Settings → Apps) fills that gap: every night it copies the whole
+**Backups:** Railway's own volume backups stay in the same Railway project as the circle, so they're
+no help if the project or the account is lost. The **Backups** app (Settings → Apps) keeps a copy
+elsewhere: every night it copies the whole
 circle, locked with a passphrase only you know, to a storage account you own (Backblaze B2, Cloudflare R2,
 Amazon S3, Wasabi or any S3-compatible service, usually a few cents a month), and keeps the newest 14.
 Every writer can also download any project as a `.quill` file (in the editor's settings, under **Your

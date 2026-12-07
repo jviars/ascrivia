@@ -306,7 +306,7 @@ export default function EmailPanel({ state: app, canManage, reload }: AppPanelPr
               Email is optional. Without it everything still works: invite links and reset links are shown for you to copy and send by text.
             </p>
             <p className="text-sm text-muted-foreground">
-              Why Resend, and not Gmail or another mailbox? Railway’s trial and Hobby plans block sending from a mailbox, so circles on Railway use Resend, which sends over the web instead and works on
+              Why Resend, and not Gmail or another mailbox? Railway’s trial, Free and Hobby plans block sending from a mailbox, so circles on Railway use Resend, which sends over the web instead and works on
               every plan.
             </p>
           </Panel>

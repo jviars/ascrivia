@@ -13,37 +13,52 @@ import { Button } from "@/components/ui/button"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { useGuide } from "@/hooks/use-guide"
-import { costsExplainer, memberCostsParagraph, type CostsPages } from "@/lib/getting-started"
+import { costsAsOf, costsExplainer, memberCostsParagraph, type CostsPages } from "@/lib/getting-started"
 import type { UsageReport } from "@/lib/usage"
 import { cn } from "@/lib/utils"
 
-/** The seven points, numbered, each with its Railway page when there is one. */
+/** Railway's numbers were right when written: a line saying so, with its pricing page. */
+export function CostsAsOf() {
+  return (
+    <p className="text-xs leading-relaxed text-muted-foreground">
+      {costsAsOf.text}{" "}
+      <a href={costsAsOf.link.href} target="_blank" rel="noopener noreferrer" className="font-medium text-foreground underline underline-offset-2">
+        {costsAsOf.link.label}
+      </a>
+    </p>
+  )
+}
+
+/** The seven points, numbered, each with its Railway page when there is one, and when the numbers were checked. */
 export function CostsList({ circleName, pages, onUsagePage = false, className }: { circleName: string; pages?: CostsPages; onUsagePage?: boolean; className?: string }) {
   const points = costsExplainer(circleName, { pages, onUsagePage })
   return (
-    <ol className={cn("m-0 flex list-none flex-col gap-4 p-0", className)}>
-      {points.map((point, index) => (
-        <li key={point.id} className="flex gap-3">
-          <span
-            aria-hidden="true"
-            className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-brand-soft text-xs font-semibold text-primary dark:bg-primary/15"
-          >
-            {index + 1}
-          </span>
-          <div className="min-w-0 space-y-1">
-            <p className="text-[15px] font-semibold leading-snug">{point.title}</p>
-            <p className="text-sm leading-relaxed text-muted-foreground">{point.body}</p>
-            {point.link ? (
-              <div className="pt-1">
-                <RailwayLink href={point.link.href} size="sm">
-                  {point.link.label}
-                </RailwayLink>
-              </div>
-            ) : null}
-          </div>
-        </li>
-      ))}
-    </ol>
+    <>
+      <ol className={cn("m-0 flex list-none flex-col gap-4 p-0", className)}>
+        {points.map((point, index) => (
+          <li key={point.id} className="flex gap-3">
+            <span
+              aria-hidden="true"
+              className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-brand-soft text-xs font-semibold text-primary dark:bg-primary/15"
+            >
+              {index + 1}
+            </span>
+            <div className="min-w-0 space-y-1">
+              <p className="text-[15px] font-semibold leading-snug">{point.title}</p>
+              <p className="text-sm leading-relaxed text-muted-foreground">{point.body}</p>
+              {point.link ? (
+                <div className="pt-1">
+                  <RailwayLink href={point.link.href} size="sm">
+                    {point.link.label}
+                  </RailwayLink>
+                </div>
+              ) : null}
+            </div>
+          </li>
+        ))}
+      </ol>
+      <CostsAsOf />
+    </>
   )
 }
 

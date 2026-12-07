@@ -325,8 +325,12 @@ async function main() {
     assert.deepEqual(hostingWarnings(calm({ plan: "trial", project: { cost: 3, perDay: 0.2, forecast: 9, services: [] }, trial: { daysLeft: 20, creditLeft: 3 } })), [], "the trial's credit isn't a monthly plan")
   })
 
-  await test("the Free plan and a filling disk are warned about, most urgent first", () => {
-    assert.deepEqual([hostingWarnings(calm({ plan: "free" }))[0].key, hostingWarnings(calm({ plan: "free" }))[0].action], ["free", "upgrade"])
+  await test("a Free month heading past its $5 and a filling disk are warned about, most urgent first", () => {
+    assert.deepEqual(hostingWarnings(calm({ plan: "free" })), [], "a quiet circle fits the Free plan")
+    const free = hostingWarnings(calm({ plan: "free", project: { cost: 3, perDay: 0.2, forecast: 5.4, services: [] } }))
+    assert.deepEqual(free.map((warning) => [warning.key, warning.level, warning.action]), [[`free-over:${calm().period.start.slice(0, 7)}`, "warning", "upgrade"]])
+    assert.match(free[0].body, /more than the \$5\.00 the Free plan includes, so Railway will stop the circle/)
+    assert.equal(projectedBill(calm({ plan: "free" })), null, "Railway never bills the Free plan")
     const disks = hostingWarnings(calm({ disks: [{ service: "db", usedGb: 4.3, sizeGb: 5 }, { service: "auth", usedGb: 4.9, sizeGb: 5 }] }))
     assert.deepEqual(disks.map((warning) => [warning.key, warning.level, warning.title]), [
       ["disk:auth:95", "urgent", "Sign-in storage is 98% full"],
