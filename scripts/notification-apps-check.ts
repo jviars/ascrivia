@@ -1349,10 +1349,10 @@ async function main() {
     assert.deepEqual(shortened(sections[0], 2).groups.map((group) => [group.title, group.items.length]), [["Added", 1], ["Fixed", 1]])
     assert.ok(firstSentence("x".repeat(500)).length <= 220)
     assert.match(firstSentence("Short one. Then another."), /^Short one\. Then another\.$/, "a very short first sentence isn't all there is")
-    // The real file parses, and its newest section is short enough to show.
+    // The real file parses, has a section for package.json's version, and its newest section is short enough to show.
     const real = parseChangelog(readFileSync(new URL("../CHANGELOG.md", import.meta.url), "utf8"))
-    assert.ok(real.length >= 2 && real[0].version === "Unreleased")
-    assert.ok(sectionFor(real, "0.4.0"))
+    const { version } = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version: string }
+    assert.ok(sectionFor(real, version), `CHANGELOG.md has no section for ${version}`)
     assert.equal(new Set(real[0].groups.map((group) => group.title)).size, real[0].groups.length, "a heading that comes twice is one group")
     const top = shortened(real[0])
     assert.ok(top.groups.length >= 2, "every group is heard, not only the first")
