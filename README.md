@@ -14,6 +14,7 @@
 </p>
 
 <p align="center">
+  <a href="#what-it-looks-like">What it looks like</a> ·
   <a href="#deploy-on-railway">Deploy on Railway</a> ·
   <a href="#self-host">Self-host</a> ·
   <a href="#whats-inside">What's inside</a> ·
@@ -30,6 +31,41 @@ Nobody runs Ascrivia for you, and nobody else holds your writing. One of you, th
 their own Railway account (or their own computer) and invites the rest. One deployment is one circle,
 built for about three to fifteen friends. Ascrivia is free; whoever runs the circle pays Railway for the
 hosting, which comes to a few dollars a month.
+
+## What it looks like
+
+These are screenshots of Ascrivia 0.1.0 as it runs, from a demo circle on one computer. The names and
+words are made up.
+
+<p align="center">
+  <img src="docs/screenshots/write.webp" alt="The writing room: a manuscript's binder on the left, a chapter on the page, and the Write, Plan, Review and Publish modes along the top" width="100%">
+  <br><em>The writing room: your manuscript in a binder, a chapter on the page.</em>
+</p>
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/desk.webp" alt="The desk: where you left off in your manuscript, today's word goal, and your shelf of projects"></td>
+    <td width="50%"><img src="docs/screenshots/circle.webp" alt="The circle's board: threads from the writers, the members list, a planned sprint and the circle's pages"></td>
+  </tr>
+  <tr>
+    <td align="center"><em>Your desk: pick up where you left off.</em></td>
+    <td align="center"><em>The circle: a board, its members, and sprints to write together.</em></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/library.webp" alt="The library: books the circle's writers have published, with hearts and word counts"></td>
+    <td width="50%"><img src="docs/screenshots/book.webp" alt="A published book: its cover, contents, and notes from readers in the circle"></td>
+  </tr>
+  <tr>
+    <td align="center"><em>The library: what the circle has published.</em></td>
+    <td align="center"><em>A friend's book, with notes from readers.</em></td>
+  </tr>
+  <tr>
+    <td colspan="2"><img src="docs/screenshots/apps.webp" alt="Settings, Apps: email, notifications, automations and chat, each off until the owner turns it on"></td>
+  </tr>
+  <tr>
+    <td colspan="2" align="center"><em>Settings → Apps, as the owner sees it: every app is off until you turn it on, and none of them is AI.</em></td>
+  </tr>
+</table>
 
 ## Deploy on Railway
 
