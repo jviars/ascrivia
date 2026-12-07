@@ -352,6 +352,6 @@ Copyright (C) 2026 Joshua Viars.
 
 ## Contributing
 
-Ascrivia doesn't accept contributions: pull requests are closed without review. Bug reports are
-welcome as [issues](https://github.com/jviars/ascrivia/issues), with no promise of support. See
-[CONTRIBUTING.md](CONTRIBUTING.md).
+Contributions are welcome. Open a pull request against `main`, or an issue first to talk a bigger
+change through. [CONTRIBUTING.md](CONTRIBUTING.md) says how to run the checks and what makes a change
+easy to take. Bug reports and ideas are welcome as [issues](https://github.com/jviars/ascrivia/issues).

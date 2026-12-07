@@ -1355,7 +1355,7 @@ async function main() {
     assert.ok(sectionFor(real, version), `CHANGELOG.md has no section for ${version}`)
     assert.equal(new Set(real[0].groups.map((group) => group.title)).size, real[0].groups.length, "a heading that comes twice is one group")
     const top = shortened(real[0])
-    assert.ok(top.groups.length >= 2, "every group is heard, not only the first")
+    assert.equal(top.groups.length, real[0].groups.length, "every group is heard, not only the first")
     assert.ok(top.groups.flatMap((group) => group.items).every((item) => item.length <= 220))
     assert.ok(top.groups.flatMap((group) => group.items).length <= 8)
   })
