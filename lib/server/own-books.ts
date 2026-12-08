@@ -37,6 +37,9 @@ export const MAX_BOOKS = 200
 // Without a bucket, books share the database's disk with everyone's writing, so the whole circle's books
 // together stay under this (their files; an EPUB's text adds a little more).
 export const MAX_DATABASE_BOOK_BYTES = 100 * 1024 * 1024
+// 2: the text shows the book's pictures (0.1.6). An EPUB's older text is read again from its file the next
+// time its owner opens it (rereadOwnBook).
+export const READER_TEXT_VERSION = 2
 const MAX_CHAPTERS = 3_000
 // A book's pictures: how many, and how big one may be once unpacked.
 export const MAX_PICTURES = 3_000
@@ -65,6 +68,8 @@ export interface OwnBookRecord extends CloudRecord {
   // The pictures its text shows ("pic:N" is pictureIds[N]), "media" records like the file, and their bytes together.
   pictureIds?: string[]
   pictureBytes?: number
+  // How its text was made (READER_TEXT_VERSION); missing is 1, before Ascrivia kept a book's pictures.
+  textVersion?: number
 }
 
 export interface OwnBooksDeps {
@@ -299,12 +304,84 @@ export async function addOwnBook(deps: OwnBooksDeps, input: AddBookInput): Promi
       createdAt: at,
       ...seriesOf(input.text),
       ...(pictures.ids.length > 0 ? { pictureIds: pictures.ids, pictureBytes: pictures.bytes() } : {}),
+      ...(book ? { textVersion: READER_TEXT_VERSION } : {}),
     }
     await db.put("ownBooks", record)
     return view(record, userId)
   } catch (error) {
     // Nothing of a book that wasn't kept stays behind.
     for (const id of [...kept, ...pictures.ids]) await db.delete("media", id).catch(() => undefined)
+    throw error
+  }
+}
+
+/**
+ * Gives `next` the chapter ids `old` had for the same chapters (in order, by title or by words), so a place
+ * kept in the old text ("c7", page 3) is still that chapter; a chapter the old text left out gets a new id.
+ */
+function keepChapterIds(old: ReaderBook, next: ReaderBook): void {
+  const before = old.chapters.filter((chapter) => chapter.kind !== "cover")
+  let at = 0
+  next.chapters.forEach((chapter, index) => {
+    if (chapter.kind === "cover") return
+    const match = before.findIndex((entry, offset) => offset >= at && (entry.title === chapter.title || (entry.wordCount > 0 && entry.wordCount === chapter.wordCount)))
+    if (match >= 0) {
+      chapter.id = before[match].id
+      at = match + 1
+    } else chapter.id = `n${index}`
+  })
+}
+
+/** Whether a book's text was made before Ascrivia kept its pictures (one that has some was made since), so its owner's browser should read the file again. */
+const staleText = (record: OwnBookRecord): boolean => record.format !== "pdf" && !!record.textId && (record.textVersion ?? (record.pictureIds ? 2 : 1)) < READER_TEXT_VERSION
+
+/**
+ * Makes one of their books' text again from the file it was added with, as `text` their browser read it
+ * now, keeping its pictures: for a book added before Ascrivia kept them. Its title, author and shelves stay,
+ * its chapters keep their ids (keepChapterIds), and it's done once: a book whose text is current is left as
+ * it is. False if it isn't theirs.
+ */
+export async function rereadOwnBook(deps: OwnBooksDeps, id: string, text: unknown): Promise<boolean> {
+  const { db, userId } = deps
+  const record = typeof id === "string" && id ? await db.get<OwnBookRecord>("ownBooks", id) : null
+  if (!record || record.ownerId !== userId) return false
+  if (!staleText(record)) return true
+  const [file, oldText] = await Promise.all([db.get<MediaRecord>("media", record.fileId), db.get<MediaRecord>("media", record.textId ?? "")])
+  if (!file || !oldText) return false
+  const limit = deps.hasBucket ? MAX_BOOK_BYTES.bucket : MAX_BOOK_BYTES.database
+  // The file is counted already; its pictures have what's left.
+  const room = deps.hasBucket ? Infinity : MAX_DATABASE_BOOK_BYTES - (await db.find<OwnBookRecord>("ownBooks", {})).reduce((sum, book) => sum + (book.bytes || 0) + (book.pictureBytes || 0), 0)
+  const at = (deps.now ?? (() => new Date()))().toISOString()
+  const pictures = keepPictures(deps, file.blob, at, Math.min(limit * 2, room))
+  const kept: string[] = []
+  try {
+    const book = await cleanReaderBook(text, record.title, pictures.keep)
+    keepChapterIds(JSON.parse(await oldText.blob.text()) as ReaderBook, book)
+    const blob = new Blob([JSON.stringify(book)], { type: "application/json" })
+    if (blob.size > MAX_TEXT_BYTES) throw invalid("That EPUB has more text than Ascrivia’s reader opens.")
+    const media: MediaRecord = { id: createId("file"), ownerId: userId, blob, mime: "application/json", width: 0, height: 0, createdAt: at }
+    await db.put("media", media)
+    kept.push(media.id)
+    const now = await db.get<OwnBookRecord>("ownBooks", record.id)
+    // Another of their devices read it again meanwhile, and kept its own.
+    if (!now || now.textId !== record.textId) {
+      for (const mediaId of [...kept, ...pictures.ids]) await db.delete("media", mediaId)
+      return true
+    }
+    await db.put("ownBooks", {
+      ...now,
+      textId: media.id,
+      words: book.chapters.reduce((sum, chapter) => sum + chapter.wordCount, 0),
+      pictureIds: pictures.ids,
+      pictureBytes: pictures.bytes(),
+      textVersion: READER_TEXT_VERSION,
+      // A book added before series were read gets the one its file names; one the reader set or cleared stays.
+      ...(now.series === undefined ? seriesOf(text) : {}),
+    } satisfies OwnBookRecord)
+    for (const mediaId of [record.textId, ...(record.pictureIds ?? [])]) if (mediaId) await db.delete("media", mediaId)
+    return true
+  } catch (error) {
+    for (const mediaId of [...kept, ...pictures.ids]) await db.delete("media", mediaId).catch(() => undefined)
     throw error
   }
 }
@@ -345,13 +422,17 @@ export async function readableOwnBook(db: CloudDb, userId: string, id: string): 
   return record.shared === true && !(await blockedBetween(db, userId, record.ownerId)) ? record : null
 }
 
-/** A book's file as it was uploaded, or for an EPUB `text`, what the reader opens, and how many pictures it shows. */
-export async function ownBookFile(deps: Pick<OwnBooksDeps, "db" | "userId">, id: string, part: "file" | "text"): Promise<{ book: OwnBookView; blob: Blob; pictures: number } | null> {
+/**
+ * A book's file as it was uploaded, or for an EPUB `text`, what the reader opens, how many pictures it shows,
+ * and whether its owner is asking for text made before Ascrivia kept pictures (`stale`: rereadOwnBook).
+ */
+export async function ownBookFile(deps: Pick<OwnBooksDeps, "db" | "userId">, id: string, part: "file" | "text"): Promise<{ book: OwnBookView; blob: Blob; pictures: number; stale: boolean } | null> {
   const record = await readableOwnBook(deps.db, deps.userId, id)
   const mediaId = record ? (part === "text" ? record.textId : record.fileId) : null
   if (!record || !mediaId) return null
   const media = await deps.db.get<MediaRecord>("media", mediaId)
-  return media ? { book: view(record, deps.userId), blob: media.blob, pictures: record.pictureIds?.length ?? 0 } : null
+  const stale = part === "text" && record.ownerId === deps.userId && staleText(record)
+  return media ? { book: view(record, deps.userId), blob: media.blob, pictures: record.pictureIds?.length ?? 0, stale } : null
 }
 
 // A book's pictures are shown with <img>, which can't send the reader's sign-in, so the reader gets a link

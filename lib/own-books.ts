@@ -131,14 +131,21 @@ export async function addOwnBook(file: File, made: { text: OwnBookText } | { tit
   return payload.book
 }
 
-/** An EPUB's or a comic's text, as the reader opens it, with the link its pictures are shown from. */
-export async function ownBookText(id: string): Promise<ReaderBook> {
+/**
+ * An EPUB's or a comic's text, as the reader opens it, with the link its pictures are shown from, and whether
+ * it's one of theirs made before Ascrivia kept pictures (`stale`: read it again with rereadOwnBook).
+ */
+export async function ownBookText(id: string): Promise<{ book: ReaderBook; stale: boolean }> {
   const response = await signedInFetch(`/api/books/${encodeURIComponent(id)}/text`)
   if (!response.ok) throw await failure(response)
   const book = (await response.json()) as ReaderBook
   const pictures = response.headers.get("x-book-pictures")
-  return pictures?.startsWith("/api/books/") ? { ...book, pictureUrl: pictures } : book
+  return { book: pictures?.startsWith("/api/books/") ? { ...book, pictureUrl: pictures } : book, stale: response.headers.get("x-book-stale") === "1" }
 }
+
+/** Makes one of their books' text again from its file, as `text` their browser read it now, so its pictures show. */
+export const rereadOwnBook = (id: string, text: OwnBookText) =>
+  send<Record<string, never>>(`/api/books/${encodeURIComponent(id)}/text`, { method: "POST", signedIn: true, body: text })
 
 /** A book's file as it was uploaded: a PDF to show, or either to download. */
 export async function ownBookFile(id: string): Promise<ArrayBuffer> {

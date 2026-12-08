@@ -12,6 +12,9 @@ All notable changes to this project will be documented in this file.
 ### Removed
 - The dark mode button (the moon) in the readers' top bars. Night is under Appearance with the other page colors, and the readers still remember it.
 
+### Fixed
+- An EPUB added before 0.1.6 shows its pictures. Those versions left a book's pictures out, and the pages that were only a picture (color inserts, a map); now the first time you open one you added, Ascrivia reads its file again and keeps them, and you stay where you were in it. A book someone shared gets them once they open it.
+
 ## [0.1.6] - 2026-12-08
 
 ### Added

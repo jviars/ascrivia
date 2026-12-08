@@ -24,6 +24,8 @@ export async function bookPart(request: Request, { params }: { params: Promise<{
     }
     // Where the reader shows the book's pictures from (app/api/books/[id]/pictures).
     if (part === "text" && found.pictures > 0) headers["x-book-pictures"] = await bookPicturesUrl(serverSigningSecret(), id, who.userId, Date.now())
+    // Its owner's text made before Ascrivia kept pictures: their browser reads the file again (POST /text).
+    if (found.stale) headers["x-book-stale"] = "1"
     return new Response(found.blob, { headers })
   } catch (error) {
     console.error("Reading someone's book failed:", error)

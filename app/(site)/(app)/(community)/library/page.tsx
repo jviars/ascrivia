@@ -72,7 +72,7 @@ import {
   type SeriesBundle,
 } from "@/lib/library-view"
 import { notifyFailure, notifySuccess } from "@/lib/notify"
-import { addOwnBook, listOwnBooks, OWN_BOOK_ACCEPT, ownBookFile, ownBookKind, ownBookText, updateOwnBook, type OwnBookView } from "@/lib/own-books"
+import { addOwnBook, listOwnBooks, OWN_BOOK_ACCEPT, ownBookFile, ownBookKind, ownBookText, rereadOwnBook, updateOwnBook, type OwnBookView } from "@/lib/own-books"
 import { pdfDetails } from "@/lib/pdf-view"
 import type { ReaderBook } from "@/lib/reader-book"
 import { cn } from "@/lib/utils"
@@ -248,13 +248,27 @@ function LibraryShelves() {
     }
   }
 
+  // A book they added before Ascrivia kept pictures is read again from its file, once, so its pictures show;
+  // if that can't be done now, it opens as it was and is tried again next time.
+  const withPictures = async (item: LibraryItem, book: ReaderBook): Promise<ReaderBook> => {
+    try {
+      const { cover: _cover, ...text } = await (item.format === "cbz" ? readCbz : readEpub)(new Blob([await ownBookFile(item.id)]), item.title)
+      await rereadOwnBook(item.id, text)
+      return (await ownBookText(item.id)).book
+    } catch (error) {
+      console.warn("Couldn't read the book's pictures again:", error)
+      return book
+    }
+  }
+
   // A published book opens on its own page; an upload opens here.
   const read = async (item: LibraryItem) => {
     if (!item.upload) return
     if (item.format === "pdf") return setOpen({ item, book: null })
     setOpening(item.key)
     try {
-      setOpen({ item, book: await ownBookText(item.id) })
+      const { book, stale } = await ownBookText(item.id)
+      setOpen({ item, book: stale ? await withPictures(item, book) : book })
     } catch (error) {
       notifyFailure(error, `Couldn’t open ${item.title}. Try again.`)
     } finally {

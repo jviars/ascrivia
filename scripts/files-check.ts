@@ -20,7 +20,7 @@ import { sealJson } from "../lib/server/crypto"
 import { bucketConfig, environmentBucket, fileStorageView, FILE_STORAGE_ID, RESTARTING, RETRY_MS, setUpFileStorage, type SetUpDeps } from "../lib/server/files"
 import type { OutboundOptions, OutboundResponse } from "../lib/server/outbound"
 import { setLibraryEntry } from "../lib/server/library"
-import { addOwnBook, bookFormatOf, bookPictureKind, bookPicturesUrl, cleanReaderBook, deleteOwnBook, listOwnBooks, listSharedBooks, MAX_BOOK_BYTES, MAX_DATABASE_BOOK_BYTES, ownBookFile, ownBookPicture, titleFromFileName, updateOwnBook, type OwnBookRecord } from "../lib/server/own-books"
+import { addOwnBook, bookFormatOf, bookPictureKind, bookPicturesUrl, cleanReaderBook, deleteOwnBook, listOwnBooks, listSharedBooks, MAX_BOOK_BYTES, MAX_DATABASE_BOOK_BYTES, ownBookFile, ownBookPicture, READER_TEXT_VERSION, rereadOwnBook, titleFromFileName, updateOwnBook, type OwnBookRecord } from "../lib/server/own-books"
 import { picturesMentioned, sweepUnusedPictures, UNUSED_FOR_MS } from "../lib/server/picture-sweep"
 import { deriveSecret } from "../lib/server/stack"
 
@@ -689,6 +689,37 @@ async function main() {
       await assert.rejects(addOwnBook({ db, userId: "usr_a", hasBucket: false }, { file, fileName: "atlas.epub", text }), /pictures come to more/)
       assert.deepEqual(await db.find("media", {}), [])
       assert.equal(await db.count("ownBooks", { ownerId: "usr_a" }), 0)
+    })
+
+    await test("a book added before pictures were kept is read again from its file once, keeping its pictures and where its chapters were", async () => {
+      const file = await picturedEpub()
+      const text = await readEpub(file, "x")
+      const db = createMemoryDb()
+      const deps = { db, userId: "usr_a", hasBucket: true }
+      // As 0.1.5 and before kept it: no pictures, so the page that was only a picture left out, and no textVersion.
+      const added = await addOwnBook(deps, { file, fileName: "atlas.epub", text: { ...text, chapters: text.chapters.map((chapter) => ({ ...chapter, html: chapter.html.replace(/<img\b[^>]*>/g, "") })) } })
+      const { textVersion: _version, ...old } = (await db.get<OwnBookRecord>("ownBooks", added.id))!
+      await db.put("ownBooks", old)
+      const oldIds = (JSON.parse(await (await ownBookFile(deps, added.id, "text"))!.blob.text()) as { chapters: { id: string }[] }).chapters.map((chapter) => chapter.id)
+      assert.deepEqual(oldIds, [READER_COVER_ID, "c1", "c2"])
+      assert.equal((await ownBookFile(deps, added.id, "text"))?.stale, true, "its owner hears it's old")
+      await updateOwnBook(deps, added.id, { shared: true, rights: true })
+      assert.equal((await ownBookFile({ db, userId: "usr_b" }, added.id, "text"))?.stale, false, "someone it's shared with can't read it again")
+      assert.equal(await rereadOwnBook({ db, userId: "usr_b", hasBucket: true }, added.id, text), false)
+
+      assert.ok(await rereadOwnBook(deps, added.id, text))
+      const record = await db.get<OwnBookRecord>("ownBooks", added.id)
+      assert.deepEqual([record?.pictureIds?.length, record?.textVersion, record?.shared, record?.title], [2, READER_TEXT_VERSION, true, "Atlas"], "its pictures, and what the reader set stays")
+      assert.equal(await db.get("media", old.textId!), null, "the old text goes")
+      const found = await ownBookFile(deps, added.id, "text")
+      assert.deepEqual([found?.pictures, found?.stale], [2, false])
+      const book = JSON.parse(await found!.blob.text()) as { chapters: { id: string; html: string }[] }
+      assert.deepEqual(book.chapters.map((chapter) => chapter.id), [READER_COVER_ID, "c1", "n2", "c2"], "a place in the old text is still the same chapter; the plate's page is new")
+      assert.match(book.chapters[1].html, /pic:0/)
+
+      assert.ok(await rereadOwnBook(deps, added.id, text), "once is enough")
+      assert.equal((await db.get<OwnBookRecord>("ownBooks", added.id))?.textId, record?.textId)
+      assert.equal((await db.find("media", {})).length, 4, "the file, the text and two pictures: nothing left behind")
     })
 
     await test("a comic's pages come in the order of their names, with its title, writer and direction from ComicInfo.xml", async () => {
