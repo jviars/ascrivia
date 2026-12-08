@@ -2258,6 +2258,12 @@ button.glass-pill-title:hover {
   --reader-muted: rgba(36, 31, 26, 0.6);
   --reader-chrome: rgba(255, 252, 246, 0.94);
   --reader-line: rgba(36, 31, 26, 0.12);
+  --reader-accent: #b9502a;
+  --reader-shadow: rgb(0 0 0 / 0.14);
+  /* The e-reader's round buttons, its sheet and their tiles: the page, a shade toward its ink. */
+  --reader-float: color-mix(in srgb, color-mix(in srgb, var(--reader-bg) 88%, var(--reader-fg)) 90%, transparent);
+  --reader-sheet: color-mix(in srgb, var(--reader-bg) 94%, var(--reader-fg));
+  --reader-chip: color-mix(in srgb, var(--reader-fg) 7%, transparent);
   position: fixed;
   inset: 0;
   z-index: 200;
@@ -2287,6 +2293,7 @@ button.glass-pill-title:hover {
   --reader-muted: hsl(var(--paper-foreground) / 0.6);
   --reader-chrome: hsl(var(--paper) / 0.94);
   --reader-line: hsl(var(--paper-foreground) / 0.15);
+  --reader-accent: hsl(var(--primary));
 }
 
 .e-reader-night {
@@ -2295,6 +2302,8 @@ button.glass-pill-title:hover {
   --reader-muted: rgba(233, 225, 211, 0.62);
   --reader-chrome: rgba(23, 21, 18, 0.95);
   --reader-line: rgba(233, 225, 211, 0.14);
+  --reader-accent: #e07e55;
+  --reader-shadow: rgb(0 0 0 / 0.32);
 }
 
 /* A PDF's pages at night: white paper turned dark and black ink light, with colors kept their hue. The
@@ -2309,8 +2318,9 @@ button.glass-pill-title:hover {
   min-height: 0;
   min-width: 0;
   overflow: hidden;
-  /* Clear of the bars above and below (about 3.9rem and 5.1rem, more beside a phone's notch and home bar). */
-  padding: max(4.5rem, calc(env(safe-area-inset-top) + 3.75rem)) max(1.35rem, calc((100vw - 42rem) / 2)) max(6.25rem, calc(env(safe-area-inset-bottom) + 5.5rem));
+  /* As much page as a phone allows: clear of the book's title above and the page number below (where the
+     round buttons float when shown), more beside a phone's notch and home bar. */
+  padding: max(3.25rem, calc(env(safe-area-inset-top) + 3.25rem)) max(1.85rem, calc((100vw - 42rem) / 2)) max(3.5rem, calc(env(safe-area-inset-bottom) + 2.5rem));
 }
 
 .e-reader-measure {
@@ -2322,7 +2332,11 @@ button.glass-pill-title:hover {
 .e-reader-flow {
   column-fill: auto;
   column-gap: 0;
-  line-height: 1.7;
+  line-height: 1.45;
+  /* Set as a printed book is: lines full to both edges, long words broken where the language breaks them. */
+  text-align: justify;
+  -webkit-hyphens: auto;
+  hyphens: auto;
   font-family: "Newsreader", "Iowan Old Style", Palatino, "Palatino Linotype", "Book Antiqua", Georgia, serif;
   will-change: transform;
 }
@@ -2358,7 +2372,7 @@ button.glass-pill-title:hover {
 }
 
 .e-reader-flow p {
-  margin: 0 0 0.12em;
+  margin: 0;
   text-indent: 1.35em;
   orphans: 2;
   widows: 2;
@@ -2421,6 +2435,30 @@ button.glass-pill-title:hover {
 
 .e-reader-flow .reader-chapter-title + p {
   text-indent: 0;
+}
+
+/* The heading a book opens a chapter with (lib/reader-book.ts), once, centred at the top of its page. */
+.e-reader-flow .reader-chapter-heading {
+  margin: 0.3em 0 1.1em;
+  text-align: center;
+  break-after: avoid;
+}
+
+.e-reader-flow .reader-chapter-heading > * {
+  margin: 0;
+  text-indent: 0;
+  text-align: center;
+}
+
+.e-reader-flow .reader-chapter-heading + p {
+  text-indent: 0;
+}
+
+.e-reader-flow .reader-search-mark {
+  border-radius: 0.15em;
+  background: color-mix(in srgb, var(--reader-accent) 32%, transparent);
+  color: inherit;
+  box-shadow: 0 0 0 0.12em color-mix(in srgb, var(--reader-accent) 32%, transparent);
 }
 
 /* What a reader's own EPUBs bring: letters and epigraphs, lists and endnotes, and the odd table. */
@@ -2666,6 +2704,383 @@ button.e-reader-location:hover {
 
 .e-reader-folio[hidden] {
   display: none;
+}
+
+/* The e-reader's book title above the page and page number below it, quiet while the round buttons are hidden. */
+.e-reader-running-title,
+.e-reader-page-number {
+  position: absolute;
+  right: 3.5rem;
+  left: 3.5rem;
+  z-index: 2;
+  margin: 0;
+  overflow: hidden;
+  text-align: center;
+  font-size: 0.78rem;
+  font-weight: 500;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--reader-muted);
+  pointer-events: none;
+  /* Comes in as the round buttons finish fading, so the two don't show over each other. */
+  animation: reader-quiet-in 0.2s ease 0.15s both;
+}
+
+@keyframes reader-quiet-in {
+  from {
+    opacity: 0;
+  }
+}
+
+.e-reader-running-title {
+  top: max(1.1rem, calc(env(safe-area-inset-top) + 0.7rem));
+}
+
+.e-reader-page-number {
+  bottom: max(1.1rem, calc(env(safe-area-inset-bottom) - 0.1rem));
+  font-variant-numeric: tabular-nums;
+}
+
+.e-reader-running-title[hidden],
+.e-reader-page-number[hidden] {
+  display: none;
+}
+
+/* Tap the middle: round buttons float over the page, as in Apple Books, instead of bars across it. */
+.e-reader-float {
+  position: absolute;
+  right: max(0.85rem, env(safe-area-inset-right));
+  left: max(0.85rem, env(safe-area-inset-left));
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s ease, transform 0.2s ease;
+}
+
+.e-reader-float-top {
+  top: max(0.5rem, calc(env(safe-area-inset-top) + 0.25rem));
+  transform: translateY(-6px);
+}
+
+.e-reader-float-bottom {
+  bottom: max(0.5rem, calc(env(safe-area-inset-bottom) - 0.5rem));
+  transform: translateY(6px);
+}
+
+.e-reader-float.is-visible {
+  opacity: 1;
+  pointer-events: auto;
+  transform: none;
+}
+
+.e-reader-round,
+.e-reader-float-scrubber {
+  border: 1px solid var(--reader-line);
+  background: var(--reader-float);
+  -webkit-backdrop-filter: blur(18px);
+  backdrop-filter: blur(18px);
+  box-shadow: 0 6px 18px var(--reader-shadow);
+}
+
+.e-reader-round {
+  display: inline-flex;
+  height: 2.75rem;
+  width: 2.75rem;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  padding: 0;
+  color: var(--reader-fg);
+  transition: background-color var(--motion-fast) ease;
+}
+
+.e-reader-round:hover,
+.e-reader-round.is-active {
+  background: color-mix(in srgb, var(--reader-sheet) 80%, var(--reader-fg));
+}
+
+.e-reader-round.is-small {
+  height: 2.5rem;
+  width: 2.5rem;
+  box-shadow: none;
+}
+
+/* "AA": the book's typeface, a capital and a small one. */
+.e-reader-aa {
+  font-family: "Newsreader", "Iowan Old Style", Georgia, serif;
+  font-size: 1.15rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.e-reader-aa small {
+  font-size: 0.8rem;
+}
+
+.e-reader-float-place {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  padding: 0.4rem 0.6rem;
+  text-align: center;
+  font-size: 0.82rem;
+  font-weight: 500;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--reader-muted);
+}
+
+button.e-reader-float-place:hover {
+  color: var(--reader-fg);
+}
+
+.e-reader-float-group {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.e-reader-float-scrubber {
+  display: flex;
+  height: 2.75rem;
+  min-width: 0;
+  flex: 1;
+  align-items: center;
+  border-radius: 999px;
+  padding: 0 1rem;
+}
+
+.e-reader-float-scrubber input {
+  width: 100%;
+  accent-color: var(--reader-accent);
+}
+
+/* Themes & Settings: a sheet from the bottom, over the page. */
+.e-reader-sheet {
+  position: absolute;
+  right: 0;
+  bottom: max(0.625rem, env(safe-area-inset-bottom));
+  left: 0;
+  z-index: 3;
+  display: flex;
+  width: min(25rem, calc(100% - 1.25rem));
+  max-height: calc(100% - 5rem);
+  flex-direction: column;
+  gap: 0.9rem;
+  overflow: auto;
+  margin-inline: auto;
+  border: 1px solid var(--reader-line);
+  border-radius: 1.9rem;
+  background: var(--reader-sheet);
+  padding: 1.1rem 1.1rem 1.35rem;
+  color: var(--reader-fg);
+  box-shadow: 0 24px 60px var(--reader-shadow);
+  animation: reader-sheet-in var(--motion-base) var(--ease-out) both;
+}
+
+@keyframes reader-sheet-in {
+  from {
+    opacity: 0;
+    transform: translateY(1rem);
+  }
+}
+
+.e-reader-sheet-head {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.e-reader-sheet-head h2 {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 600;
+}
+
+.e-reader-size {
+  display: flex;
+  height: 3rem;
+  overflow: hidden;
+  border: 1px solid var(--reader-line);
+  border-radius: 999px;
+  background: var(--reader-chip);
+}
+
+.e-reader-size button {
+  flex: 1;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font-family: "Newsreader", "Iowan Old Style", Georgia, serif;
+  font-weight: 600;
+}
+
+.e-reader-size button:first-child {
+  font-size: 0.95rem;
+}
+
+.e-reader-size button:last-child {
+  font-size: 1.4rem;
+}
+
+.e-reader-size button:disabled {
+  opacity: 0.35;
+}
+
+.e-reader-size i {
+  width: 1px;
+  margin: 0.75rem 0;
+  background: var(--reader-line);
+}
+
+.e-reader-size span {
+  display: flex;
+  align-items: center;
+  padding: 0 0.45rem;
+  font-size: 0.75rem;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  color: var(--reader-muted);
+}
+
+.e-reader-sheet .e-reader-theme-row,
+.e-reader-sheet .e-reader-font-tiles {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.6rem;
+  margin: 0;
+}
+
+.e-reader-sheet .e-reader-font-tiles {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+/* A tile: "Aa" in its page color or typeface, with its name under it. */
+:is(.e-reader-theme-row, .e-reader-sheet) .e-reader-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.15rem;
+  border: 1px solid var(--reader-line);
+  border-radius: 1rem;
+  font-size: 0.75rem;
+  font-weight: 500;
+}
+
+.e-reader-sheet .e-reader-tile {
+  height: 4.6rem;
+  padding: 0;
+}
+
+.e-reader-sheet .e-reader-font-tiles .e-reader-tile {
+  height: 3.9rem;
+  background: var(--reader-chip);
+  color: inherit;
+}
+
+.e-reader-tile-aa {
+  font-family: "Newsreader", "Iowan Old Style", Georgia, serif;
+  font-size: 1.5rem;
+  line-height: 1;
+}
+
+.e-reader-sheet .is-active {
+  box-shadow: 0 0 0 2px var(--reader-sheet), 0 0 0 4px var(--reader-accent);
+}
+
+.e-reader-sheet .e-reader-option-label {
+  margin: 0 0 -0.45rem;
+}
+
+.e-reader-segmented {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.25rem;
+  border: 1px solid var(--reader-line);
+  border-radius: 999px;
+  background: var(--reader-chip);
+  padding: 0.25rem;
+}
+
+.e-reader-segmented button {
+  height: 2.15rem;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+
+.e-reader-sheet .e-reader-segmented button.is-active {
+  background: var(--reader-fg);
+  color: var(--reader-bg);
+  box-shadow: none;
+}
+
+/* Search: a field, how many matches, and each one with the words around it. */
+.e-reader-search-field {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 0.6rem;
+  border: 1px solid var(--reader-line);
+  border-radius: 999px;
+  background: var(--reader-chip);
+  padding: 0 0.85rem;
+  color: var(--reader-muted);
+}
+
+.e-reader-search-field input {
+  min-width: 0;
+  flex: 1;
+  height: 2.6rem;
+  border: 0;
+  background: transparent;
+  color: var(--reader-fg);
+  font-size: 1rem;
+  outline: none;
+}
+
+.e-reader-search-field:focus-within {
+  border-color: var(--reader-accent);
+}
+
+.e-reader-search-count {
+  margin: 0 0 0.35rem;
+  font-size: 0.75rem;
+  color: var(--reader-muted);
+}
+
+.e-reader-panel.e-reader-search li button {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.2rem;
+}
+
+.e-reader-search-chapter {
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--reader-muted);
+}
+
+.e-reader-search-snippet {
+  font-family: "Newsreader", "Iowan Old Style", Georgia, serif;
+  font-size: 0.95rem;
+  line-height: 1.4;
+}
+
+.e-reader-search-snippet mark {
+  border-radius: 0.15em;
+  background: color-mix(in srgb, var(--reader-accent) 32%, transparent);
+  color: inherit;
 }
 
 /* A page turning (components/reader/page-turn.ts): copies of the pages, drawn over the reader under its bars. */

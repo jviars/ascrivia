@@ -8,6 +8,11 @@ All notable changes to this project will be documented in this file.
 - The Library bundles a series. Two or more books of one series show as one card, their covers stacked; open it for the series in its order, by number, with any unnumbered books last. An EPUB's series and number come from the book (EPUB 3 or calibre), a comic's from its ComicInfo.xml, and you can set or change them from the ⋯ beside a book you added. A published book in one of its writer's series is bundled with the rest.
 - **Export** on the Library downloads Library.zip: library.csv lists every book with its series, status, progress, shelves and dates, and books/ holds the EPUBs, PDFs and comics you added.
 - The PDF reader has an Appearance menu (the T) with the page colors and page turns, as the other readers do.
+- Search inside a book. In the e-reader, the magnifying glass (or ⌘F / Ctrl+F) finds words anywhere in the book and lists each match with its chapter and the words around it. Choose one to turn to it, marked on the page.
+
+### Changed
+- The e-reader reads more like a printed book. Lines run to both edges and break long words, more of them fit a page, and a chapter's heading shows once, centred, even when the book sets its own. The book's title sits above the page and the page number below it.
+- Tap the middle of the page for round buttons that float over it, instead of bars: close and contents at the top, with where you are in the chapter between them, and search, the progress slider and **AA** at the bottom. **AA** opens Themes & Settings, a sheet with the text size, the page colors, the typeface and page turns. The text size now goes up and down a step at a time.
 
 ### Removed
 - The dark mode button (the moon) in the readers' top bars. Night is under Appearance with the other page colors, and the readers still remember it.

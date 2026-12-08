@@ -1070,6 +1070,39 @@ const runEReaderTests = async (): Promise<SectionSummary> => {
   )
 
   results.push(
+    await runTest("a chapter that opens with its own heading shows it once, centred; one without gets its title", () => {
+      const book = { title: "Atlas", chapters: [] }
+      const page = (title: string, html: string) => readerPageHtml(book, { id: "c1", title, html, wordCount: 3, kind: "chapter" })
+      // An EPUB's heading, as its importer kept it: a bold, larger paragraph.
+      const styled = page("Prologue", `<p><span><span style="font-weight:bold;font-size:1.17em">Prologue</span></span></p><p>It was night.</p>`)
+      assert.match(styled, /^<header class="reader-chapter-heading"><p>/)
+      assert.equal(styled.includes("reader-chapter-title"), false, "never the title twice")
+      assert.match(page("Chapter 3: Reirin Moves to Paradise", `<p><span style="font-weight:bold;font-size:1.17em">Chapter 3:<br />Taeko</span></p><p>Words.</p>`), /^<header class="reader-chapter-heading">/, "a heading the contents name another way")
+      assert.match(page("Chapter One", `<h2>Chapter One</h2><p>Words.</p>`), /^<header class="reader-chapter-heading"><h2>Chapter One<\/h2><\/header>/)
+      assert.match(page("Chapter 2", `<p><strong>Monday</strong></p><p>Words.</p>`), /^<h1 class="reader-chapter-title">Chapter 2<\/h1>/, "a bold first line that isn't its heading")
+      assert.match(page("One", `<p>It was night.</p>`), /^<h1 class="reader-chapter-title">One<\/h1><p>/)
+    }),
+  )
+
+  results.push(
+    await runTest("search finds words as the page shows them, and marks the one chosen", async () => {
+      const { searchBook, markSearchHit } = await import("../lib/reader-search")
+      const pages = [null, `<h1 class="reader-chapter-title">One</h1><p>The river ran <em>gold</em>. The River&#39;s mouth, and “Lady Sei’s lantern”.</p>`, `<p>Nothing.</p><p>river &amp; sea</p>`]
+      const hits = searchBook(pages, "river")
+      assert.deepEqual(hits.map((hit) => [hit.chapterIndex, hit.occurrence, hit.match]), [[1, 0, "river"], [1, 1, "River"], [2, 0, "river"]], "without case, the cover left out")
+      assert.ok(hits[0].before.endsWith("The ") && hits[0].after.startsWith(" ran gold."), "with the words around it")
+      assert.equal(hits[2].after, " & sea")
+      assert.equal(searchBook(pages, "sei's").length, 1, "a straight quote finds a curly one")
+      assert.deepEqual([searchBook(pages, "r").length, searchBook(pages, "river", 2).length, searchBook(pages, "ran gold").length], [0, 2, 0], "two letters at least, as many as asked, and within one run of text")
+      const marked = markSearchHit(pages[1]!, "river", 1)
+      assert.equal(marked.split("reader-search-mark").length - 1, 1)
+      assert.match(marked, /The river ran <em>gold<\/em>\. The <mark class="reader-search-mark">River<\/mark>'s mouth/)
+      assert.equal(markSearchHit(pages[2]!, "<b>", 0), pages[2], "nothing of the query is put into the page")
+      assert.equal(markSearchHit(pages[2]!, "river", 0), `<p>Nothing.</p><p><mark class="reader-search-mark">river</mark> &amp; sea</p>`)
+    }),
+  )
+
+  results.push(
     await runTest("workspace wires a full-screen e-reader from compile chapters", () => {
       const pageSource = readFileSync(resolve(process.cwd(), "components/writing-app.tsx"), "utf8")
       const mobileSource = readFileSync(resolve(process.cwd(), "components/mobile-workspace.tsx"), "utf8")

@@ -1,10 +1,11 @@
 "use client"
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react"
+import { useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react"
 import { flushSync } from "react-dom"
-import { Book, Check, ChevronLeft, ChevronRight, Heart, Hourglass, Laugh, List, MessageSquareQuote, CircleHelp, Type, X, type LucideIcon } from "lucide-react"
+import { Check, Heart, Hourglass, Laugh, List, MessageSquareQuote, CircleHelp, Search, X, type LucideIcon } from "lucide-react"
 import { normalizeAnchorText } from "@/lib/comment-utils"
 import type { ReactionKind } from "@/lib/community/types"
+import { markSearchHit, searchBook, SEARCH_LIMIT, SEARCH_MIN, type ReaderSearchHit } from "@/lib/reader-search"
 import { cn } from "@/lib/utils"
 import type { QuillProject } from "@/lib/project-types"
 import { remotePlace, type LibraryPlace } from "@/components/library/use-library-place"
@@ -68,7 +69,13 @@ const REACTIONS: { kind: ReactionKind; label: string; icon: LucideIcon }[] = [
   { kind: "slow", label: "Dragging", icon: Hourglass },
 ]
 
-type ReaderPanel = "toc" | "appearance" | "notes" | null
+type ReaderPanel = "toc" | "appearance" | "notes" | "search" | null
+
+const READER_FONT_TILES: { id: ReaderFont; label: string; className?: string }[] = [
+  { id: "serif", label: "Serif" },
+  { id: "sans", label: "Sans", className: "e-reader-font-sans" },
+  { id: "page", label: "Page font", className: "e-reader-font-page" },
+]
 
 const MAX_QUOTE_LENGTH = 300
 
@@ -106,12 +113,17 @@ function ReaderFlow({
   fontSize,
   font,
   onPageCount,
+  seek,
+  onMark,
 }: {
   chapter: ReaderChapter
   pageIndex: number
   fontSize: number
   font: ReaderFont
   onPageCount: (count: number) => void
+  // While non-zero, each measure hears which page the search match marked in the chapter is on.
+  seek: number
+  onMark: (page: number) => void
 }) {
   const measureRef = useRef<HTMLDivElement>(null)
   const flowRef = useRef<HTMLDivElement>(null)
@@ -133,6 +145,11 @@ function ReaderFlow({
       const count = Math.max(1, Math.round(flow.scrollWidth / width) || 1)
       setPageWidth(width)
       onPageCount(count)
+      const mark = seek ? flow.querySelector<HTMLElement>(".reader-search-mark") : null
+      if (mark) {
+        const page = Math.floor((mark.getBoundingClientRect().left - flow.getBoundingClientRect().left) / width)
+        onMark(Math.min(count - 1, Math.max(0, page)))
+      }
     }
 
     measure()
@@ -144,7 +161,7 @@ function ReaderFlow({
       observer.disconnect()
       flow.removeEventListener("load", measure, true)
     }
-  }, [chapter.html, chapter.id, font, fontSize, onPageCount])
+  }, [chapter.html, chapter.id, font, fontSize, onPageCount, seek, onMark])
 
   return (
     <div className="e-reader-frame">
@@ -196,16 +213,39 @@ export function EReader(props: EReaderProps) {
   const touchedRef = useRef(false)
   const preferLastPageRef = useRef(false)
   const chapterRef = useRef(book.chapters[0])
+  // Search: what's typed, the match last chosen (marked on its page), and a count that turns to it once more
+  // each time one is chosen, until the reader turns the page themselves.
+  const [searchQuery, setSearchQuery] = useState("")
+  const deferredQuery = useDeferredValue(searchQuery)
+  const [searchHit, setSearchHit] = useState<{ chapterId: string; occurrence: number; query: string } | null>(null)
+  const [searchOpened, setSearchOpened] = useState(false)
+  const [seek, setSeek] = useState(0)
+  const seekCountRef = useRef(0)
 
   const chapter = book.chapters[chapterIndex] ?? book.chapters[0]
   chapterRef.current = chapter
   const chapterNotes = useMemo(() => (notes ?? []).filter((note) => note.chapterId === chapter?.id), [chapter?.id, notes])
   const displayChapter = useMemo(() => {
     if (!chapter) return chapter
-    const html = readerPageHtml(book, chapter)
+    let html = readerPageHtml(book, chapter)
+    if (searchHit?.chapterId === chapter.id) html = markSearchHit(html, searchHit.query, searchHit.occurrence)
     if (chapterNotes.length === 0) return { ...chapter, html }
     return { ...chapter, html: highlightQuotes(html, chapterNotes.map((note) => note.quote).filter(Boolean)) }
-  }, [book, chapter, chapterNotes])
+  }, [book, chapter, chapterNotes, searchHit])
+  // Each chapter's page as the reader shows it, built once the search is first opened.
+  const searchPages = useMemo(
+    () => (searchOpened ? book.chapters.map((entry) => (entry.kind === "cover" ? null : readerPageHtml(book, entry))) : []),
+    [book, searchOpened],
+  )
+  const hits = useMemo(() => searchBook(searchPages, deferredQuery), [deferredQuery, searchPages])
+  const searchCount =
+    deferredQuery.trim().length < SEARCH_MIN
+      ? "Type at least two letters"
+      : hits.length === 0
+        ? "No matches"
+        : hits.length >= SEARCH_LIMIT
+          ? `${SEARCH_LIMIT}+ matches`
+          : `${hits.length} ${hits.length === 1 ? "match" : "matches"}`
   const commenting = Boolean(onAddNote) || Boolean(notes)
 
   const counts = useMemo(
@@ -279,6 +319,12 @@ export function EReader(props: EReaderProps) {
     return () => document.removeEventListener("focusin", keepFocusInReader)
   }, [])
 
+  // A panel closing takes the focused search field or chapter with it, leaving the keys to the page behind.
+  useEffect(() => {
+    const overlay = overlayRef.current
+    if (panel === null && overlay && !overlay.contains(document.activeElement)) overlay.focus()
+  }, [panel])
+
   useEffect(() => {
     const previous = document.body.style.overflow
     document.body.style.overflow = "hidden"
@@ -292,10 +338,22 @@ export function EReader(props: EReaderProps) {
     const clamped = Math.min(Math.max(nextIndex, 0), Math.max(max, 0))
     touchedRef.current = true
     preferLastPageRef.current = lastPage
+    setSeek(0)
     setChapterIndex(clamped)
     setPageIndex(lastPage ? 0 : Math.max(0, nextPage))
     setPanel(null)
   }, [book.chapters.length])
+
+  const chooseHit = (hit: ReaderSearchHit) => {
+    const target = book.chapters[hit.chapterIndex]
+    if (!target) return
+    goToChapter(hit.chapterIndex)
+    setSearchHit({ chapterId: target.id, occurrence: hit.occurrence, query: deferredQuery })
+    seekCountRef.current += 1
+    setSeek(seekCountRef.current)
+    setChromeVisible(false)
+  }
+  const handleMark = useCallback((page: number) => setPageIndex(page), [])
 
   const canNext = pageIndex < pageCount - 1 || chapterIndex < book.chapters.length - 1
   const canPrev = pageIndex > 0 || chapterIndex > 0
@@ -304,6 +362,7 @@ export function EReader(props: EReaderProps) {
     if (pageIndex < pageCount - 1) {
       touchedRef.current = true
       preferLastPageRef.current = false
+      setSeek(0)
       setPageIndex((current) => current + 1)
       return
     }
@@ -316,6 +375,7 @@ export function EReader(props: EReaderProps) {
     if (pageIndex > 0) {
       touchedRef.current = true
       preferLastPageRef.current = false
+      setSeek(0)
       setPageIndex((current) => current - 1)
       return
     }
@@ -472,6 +532,14 @@ export function EReader(props: EReaderProps) {
       if (event.key === "Escape") setPanel(null)
       return
     }
+    // A paged book can't be found in by the browser, so its own Find opens the reader's search.
+    if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "f") {
+      event.preventDefault()
+      setChromeVisible(true)
+      setSearchOpened(true)
+      setPanel("search")
+      return
+    }
     if (event.key === "Escape") {
       event.preventDefault()
       // Focus stays in the reader, so a second Escape closes it.
@@ -507,10 +575,17 @@ export function EReader(props: EReaderProps) {
     }))
   }
 
+  const togglePanel = (next: NonNullable<ReaderPanel>) => {
+    setChromeVisible(true)
+    if (next === "search") setSearchOpened(true)
+    setPanel((current) => (current === next ? null : next))
+  }
+
   const jumpToGlobal = (nextGlobal: number) => {
     const located = fromGlobalPage(counts, nextGlobal)
     touchedRef.current = true
     preferLastPageRef.current = false
+    setSeek(0)
     setChapterIndex(located.chapterIndex)
     setPageIndex(located.pageIndex)
   }
@@ -567,46 +642,44 @@ export function EReader(props: EReaderProps) {
           fontSize={preferences.fontSize}
           font={preferences.font}
           onPageCount={handlePageCount}
+          seek={seek}
+          onMark={handleMark}
         />
       ) : (
         <div className="e-reader-empty">This project has nothing to read yet.</div>
       )}
 
-      <button
-        type="button"
-        data-reader-chrome="true"
-        className="e-reader-folio"
-        hidden={chromeVisible || chapter?.kind === "cover" || !place}
-        onClick={cycleCounter}
-        aria-label={`${place}. Show it another way`}
-      >
-        {place}
-      </button>
+      {/* As a printed page: the book's title above, its page number below, while the buttons are hidden. */}
+      <p className="e-reader-running-title" hidden={chromeVisible || chapter?.kind === "cover"} aria-hidden="true">
+        {book.title}
+      </p>
+      <p className="e-reader-page-number" hidden={chromeVisible || chapter?.kind === "cover" || totalPages === 0} aria-hidden="true">
+        {globalPage + 1}
+      </p>
 
-      <div className="e-reader-progress-line" aria-hidden="true">
-        <span style={{ width: `${totalPages > 0 ? ((globalPage + 1) / totalPages) * 100 : 0}%` }} />
-      </div>
-
-      <header
-        data-reader-chrome="true"
-        className={cn("e-reader-chrome e-reader-chrome-top", chromeVisible && "is-visible")}
-      >
-        <button type="button" className="e-reader-icon-btn" onClick={onClose} aria-label="Close reader">
+      <div data-reader-chrome="true" className={cn("e-reader-float e-reader-float-top", chromeVisible && "is-visible")}>
+        <button type="button" className="e-reader-round" onClick={onClose} aria-label="Close reader">
           <X className="h-5 w-5" />
         </button>
-        <div className="e-reader-chrome-title">
-          <Book className="h-4 w-4 opacity-70" />
-          <span>{book.title}</span>
-        </div>
-        <div className="e-reader-chrome-actions">
+        {chapter?.kind === "cover" || !place ? (
+          <p className="e-reader-float-place">{chapter?.kind === "cover" ? "Cover" : ""}</p>
+        ) : (
+          <button
+            type="button"
+            className="e-reader-float-place"
+            onClick={cycleCounter}
+            aria-label={`${place}. Show it another way`}
+            title="Show pages left in the chapter, in the book, or the page"
+          >
+            {place}
+          </button>
+        )}
+        <div className="e-reader-float-group">
           {commenting ? (
             <button
               type="button"
-              className={cn("e-reader-icon-btn", panel === "notes" && "is-active")}
-              onClick={() => {
-                setChromeVisible(true)
-                setPanel((current) => (current === "notes" ? null : "notes"))
-              }}
+              className={cn("e-reader-round", panel === "notes" && "is-active")}
+              onClick={() => togglePanel("notes")}
               aria-label={`Comments${chapterNotes.length > 0 ? `, ${chapterNotes.length} on this chapter` : ""}`}
             >
               <MessageSquareQuote className="h-5 w-5" />
@@ -614,56 +687,28 @@ export function EReader(props: EReaderProps) {
           ) : null}
           <button
             type="button"
-            className={cn("e-reader-icon-btn", panel === "toc" && "is-active")}
-            onClick={() => {
-              setChromeVisible(true)
-              setPanel((current) => (current === "toc" ? null : "toc"))
-            }}
+            className={cn("e-reader-round", panel === "toc" && "is-active")}
+            onClick={() => togglePanel("toc")}
             aria-label="Table of contents"
           >
             <List className="h-5 w-5" />
           </button>
-          <button
-            type="button"
-            className={cn("e-reader-icon-btn", panel === "appearance" && "is-active")}
-            onClick={() => {
-              setChromeVisible(true)
-              setPanel((current) => (current === "appearance" ? null : "appearance"))
-            }}
-            aria-label="Reader appearance"
-          >
-            <Type className="h-5 w-5" />
-          </button>
         </div>
-      </header>
+      </div>
 
-      <footer
+      <div
         data-reader-chrome="true"
-        className={cn("e-reader-chrome e-reader-chrome-bottom", chromeVisible && "is-visible")}
+        className={cn("e-reader-float e-reader-float-bottom", chromeVisible && panel !== "appearance" && "is-visible")}
       >
-        <div className="e-reader-nav-row">
-          <button type="button" className="e-reader-icon-btn" onClick={goPrev} aria-label="Previous page" disabled={!canPrev}>
-            <ChevronLeft className="h-5 w-5" />
-          </button>
-          {chapter?.kind === "cover" ? (
-            <p className="e-reader-location">Cover</p>
-          ) : (
-            <button type="button" className="e-reader-location" onClick={cycleCounter} title="Show pages left in the chapter, in the book, or the page">
-              {chapter?.title ? <span>{chapter.title}</span> : null}
-              <span>{place}</span>
-            </button>
-          )}
-          <button
-            type="button"
-            className="e-reader-icon-btn"
-            onClick={goNext}
-            aria-label="Next page"
-            disabled={!canNext}
-          >
-            <ChevronRight className="h-5 w-5" />
-          </button>
-        </div>
-        <label className="e-reader-scrubber">
+        <button
+          type="button"
+          className={cn("e-reader-round", panel === "search" && "is-active")}
+          onClick={() => togglePanel("search")}
+          aria-label="Search this book"
+        >
+          <Search className="h-5 w-5" />
+        </button>
+        <label className="e-reader-float-scrubber">
           <span className="sr-only">Reading progress</span>
           <input
             type="range"
@@ -674,7 +719,56 @@ export function EReader(props: EReaderProps) {
             aria-valuetext={`Page ${globalPage + 1} of ${totalPages}`}
           />
         </label>
-      </footer>
+        <button type="button" className="e-reader-round" onClick={() => togglePanel("appearance")} aria-label="Themes and settings">
+          <span className="e-reader-aa" aria-hidden="true">
+            A<small>A</small>
+          </span>
+        </button>
+      </div>
+
+      {panel === "search" && chromeVisible ? (
+        <div data-reader-chrome="true" className="e-reader-panel e-reader-search" role="search" aria-label="Search this book">
+          <label className="e-reader-search-field">
+            <Search className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <input
+              type="search"
+              autoFocus
+              enterKeyHint="search"
+              value={searchQuery}
+              placeholder="Search this book"
+              aria-label="Search this book"
+              onChange={(event) => {
+                setSearchQuery(event.target.value)
+                if (!event.target.value.trim()) setSearchHit(null)
+              }}
+              onKeyDown={(event) => {
+                // Escape closes the search (the reader hears it) without emptying it; Enter goes to the first match.
+                if (event.key === "Escape") event.preventDefault()
+                if (event.key === "Enter" && hits[0]) chooseHit(hits[0])
+              }}
+            />
+          </label>
+          <p className="e-reader-search-count" aria-live="polite">
+            {searchCount}
+          </p>
+          {hits.length > 0 ? (
+            <ul>
+              {hits.map((hit) => (
+                <li key={`${hit.chapterIndex}-${hit.occurrence}`}>
+                  <button type="button" onClick={() => chooseHit(hit)}>
+                    <span className="e-reader-search-chapter">{book.chapters[hit.chapterIndex]?.title}</span>
+                    <span className="e-reader-search-snippet">
+                      …{hit.before}
+                      <mark>{hit.match}</mark>
+                      {hit.after}…
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+        </div>
+      ) : null}
 
       {panel === "toc" && chromeVisible ? (
         <nav data-reader-chrome="true" className="e-reader-panel" aria-label="Table of contents">
@@ -765,40 +859,52 @@ export function EReader(props: EReaderProps) {
       ) : null}
 
       {panel === "appearance" && chromeVisible ? (
-        <div data-reader-chrome="true" className="e-reader-panel e-reader-appearance" aria-label="Reader appearance">
-          <h2>Appearance</h2>
-          <ThemeRow theme={preferences.theme} onChange={setTheme} />
-          <div className="e-reader-font-row">
-            <button type="button" className={cn(preferences.font === "serif" && "is-active")} onClick={() => setFont("serif")}>
-              Serif
+        <section data-reader-chrome="true" className="e-reader-sheet" aria-label="Themes and settings">
+          <div className="e-reader-sheet-head">
+            <button type="button" className="e-reader-round is-small" onClick={() => setPanel(null)} aria-label="Close themes and settings">
+              <X className="h-4 w-4" />
             </button>
-            <button type="button" className={cn("e-reader-font-sans", preferences.font === "sans" && "is-active")} onClick={() => setFont("sans")}>
-              Sans
+            <h2>Themes &amp; Settings</h2>
+          </div>
+          <div className="e-reader-size" role="group" aria-label="Text size">
+            <button type="button" onClick={() => bumpFont(-1)} disabled={preferences.fontSize <= 14} aria-label="Smaller text">
+              A
             </button>
-            <button type="button" className={cn("e-reader-font-page", preferences.font === "page" && "is-active")} onClick={() => setFont("page")}>
-              Page font
+            <i aria-hidden="true" />
+            <span aria-live="polite">{preferences.fontSize} px</span>
+            <i aria-hidden="true" />
+            <button type="button" onClick={() => bumpFont(1)} disabled={preferences.fontSize >= 32} aria-label="Larger text">
+              A
             </button>
           </div>
-          <div className="e-reader-size-row">
-            <button type="button" onClick={() => bumpFont(-2)} aria-label="Decrease font size">
-              A−
-            </button>
-            <span>{preferences.fontSize}px</span>
-            <button type="button" onClick={() => bumpFont(2)} aria-label="Increase font size">
-              A+
-            </button>
+          <ThemeRow theme={preferences.theme} onChange={setTheme} />
+          <div className="e-reader-font-tiles" role="group" aria-label="Typeface">
+            {READER_FONT_TILES.map((entry) => (
+              <button
+                key={entry.id}
+                type="button"
+                className={cn("e-reader-tile", preferences.font === entry.id && "is-active")}
+                aria-pressed={preferences.font === entry.id}
+                onClick={() => setFont(entry.id)}
+              >
+                <span className={cn("e-reader-tile-aa", entry.className)} aria-hidden="true">
+                  Aa
+                </span>
+                {entry.label}
+              </button>
+            ))}
           </div>
           <p className="e-reader-option-label" id="e-reader-page-turns">
             Page turns
           </p>
-          <div className="e-reader-font-row" role="group" aria-labelledby="e-reader-page-turns">
+          <div className="e-reader-segmented" role="group" aria-labelledby="e-reader-page-turns">
             {READER_PAGE_TURNS.map((option) => (
               <button key={option.id} type="button" className={cn(preferences.pageTurn === option.id && "is-active")} aria-pressed={preferences.pageTurn === option.id} onClick={() => setPageTurn(option.id)}>
                 {option.label}
               </button>
             ))}
           </div>
-        </div>
+        </section>
       ) : null}
     </div>
   )

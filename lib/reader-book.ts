@@ -59,7 +59,7 @@ export interface ReaderProgress {
 export const DEFAULT_READER_PREFERENCES: ReaderPreferences = {
   theme: "paper",
   font: "serif",
-  fontSize: 20,
+  fontSize: 18,
   pageTurn: "curl",
   counter: "chapter",
 }
@@ -241,14 +241,28 @@ const buildCoverHtml = (title: string, author?: string): string => {
   return `<div class="reader-cover"><p class="reader-cover-kicker">${escapeHtml(author?.trim() || APP_NAME)}</p><h1>${escapeHtml(title)}</h1><p class="reader-cover-hint">Tap the sides to turn pages. Tap the middle for contents and appearance.</p></div>`
 }
 
-const headingText = (html: string): string | null => {
-  const match = /^\s*<h[1-3][^>]*>([\s\S]*?)<\/h[1-3]>/i.exec(html)
-  return match ? htmlToPlainText(match[1]).trim().toLowerCase() : null
+// The block a chapter opens with, when it's a heading: an <h1>–<h3>, or a short line the book set in bold or
+// larger type (an EPUB's own heading often comes as a styled paragraph once its stylesheet is gone).
+const OPENING = /^(\s*)(<(h[1-3]|p)\b[^>]*>([\s\S]*?)<\/\3>)/i
+const HEADING_STYLE = /font-weight:\s*(bold|[6-9]00)|font-size:\s*(1\.[1-9]\d*|[2-9](\.\d+)?)em/i
+const headingWords = (html: string): string =>
+  htmlToPlainText(html.replace(/<br\s*\/?>/gi, " ")).replace(/[‘’]/g, "'").replace(/\s+/g, " ").trim().toLowerCase()
+// "Chapter 3" of "Chapter 3: Taeko": a heading and the contents can name the same chapter differently.
+const headingLead = (text: string): string => text.split(/[:.—–]| - /)[0].trim()
+
+const openingHeading = (html: string): RegExpExecArray | null => {
+  const match = OPENING.exec(html)
+  if (!match) return null
+  const [, , block, tag, inner] = match
+  const text = headingWords(inner)
+  if (!text || text.length > 120) return null
+  const styled = /^h/i.test(tag) || HEADING_STYLE.test(block) || /^\s*<(strong|b)\b[^>]*>[\s\S]*<\/\1>\s*$/i.test(inner)
+  return styled ? match : null
 }
 
 // What the reader shows for a chapter. Covers are typeset when shown, so books published before the
 // author appeared on covers get it too, and a chapter opens with its title, as in a printed book,
-// unless the writer already began it with that heading.
+// unless it already opens with its own heading: then that one, once, centred.
 export const readerPageHtml = (book: ReaderBook, chapter: ReaderChapter): string => {
   if (chapter.kind === "cover") return buildCoverHtml(book.title, book.author)
   // Cleaned again as it's shown, so books stored before a sanitizer fix read safely too.
@@ -256,7 +270,13 @@ export const readerPageHtml = (book: ReaderBook, chapter: ReaderChapter): string
   // A page that is only a picture (an illustration, a map) is that picture, centred, with no title over it.
   if (chapter.wordCount === 0 && html.includes("<img")) return `<div class="reader-picture-page">${html}</div>`
   const title = chapter.title.trim()
-  if (!title || headingText(html) === title.toLowerCase()) return html
+  if (!title) return html
+  const opening = openingHeading(html)
+  const own = opening ? headingWords(opening[4]) : ""
+  const named = title.replace(/[‘’]/g, "'").replace(/\s+/g, " ").toLowerCase()
+  if (opening && (own === named || (headingLead(own) !== "" && headingLead(own) === headingLead(named)))) {
+    return `${opening[1]}<header class="reader-chapter-heading">${opening[2]}</header>${html.slice(opening[0].length)}`
+  }
   return `<h1 class="reader-chapter-title">${escapeHtml(title)}</h1>${html}`
 }
 
