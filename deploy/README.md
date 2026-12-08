@@ -143,7 +143,7 @@ quiet minutes after starting, nobody signed in), and the images' download sizes:
 
 | Service | Memory at rest | Image to download |
 | --- | --- | --- |
-| ascrivia | 56 MB | 138 MB (about 540 MB unpacked: Node 22 on Alpine, the app's packages, and 50 MB of classics) |
+| ascrivia | 56 MB | 138 MB (about 540 MB unpacked: Node 22 on Alpine, the app's packages, and 50 MB of classics that 0.1.5 took out) |
 | db | 56–66 MB | 365 MB (Supabase's Postgres) |
 | auth | 10 MB | 29 MB |
 

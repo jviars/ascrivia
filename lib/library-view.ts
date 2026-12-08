@@ -1,17 +1,16 @@
 // The Library page's one list of books (app/(site)/(app)/(community)/library): what the circle has
-// published, the classics, the EPUBs and PDFs the reader added and the ones others shared, each with what
+// published, the EPUBs and PDFs the reader added and the ones others shared, each with what
 // the reader keeps about it (lib/library.ts), and the filters and sorts the page offers. No React here,
 // so scripts/library-check.ts can try it.
 
-import { CLASSICS_GENRE, type ClassicSummary } from "./classics/catalog"
 import type { WorkSummary } from "./community/api"
 import { genreKey } from "./community/genres"
 import { bookKey, type BookKind, type LibraryEntryView, type ReadingStatus } from "./library"
 import type { OwnBookView } from "./own-books"
 
 // Where a book comes from, as the source filter offers it.
-export type LibrarySource = "circle" | "classic" | "yours"
-// "book" is one Ascrivia's reader opens as text: a published book or a classic.
+export type LibrarySource = "circle" | "yours"
+// "book" is one Ascrivia's reader opens as text: a published book.
 export type LibraryFormat = "book" | "epub" | "pdf"
 
 export interface LibraryItem {
@@ -23,15 +22,14 @@ export interface LibraryItem {
   source: LibrarySource
   format: LibraryFormat
   genres: string[]
-  // When it came to the Library: published, added, shared. Classics have always been here ("").
+  // When it came to the Library: published, added, shared.
   addedAt: string
-  // Its own page, for a published book or a classic; an upload opens in place.
+  // Its own page, for a published book; an upload opens in place.
   href: string | null
-  // Where it's from, as its card says: "Published here", "Classic", "Only you", "Shared by Theo".
+  // Where it's from, as its card says: "Published here", "Only you", "Shared by Theo".
   label: string
   private: boolean
   work?: WorkSummary
-  classic?: ClassicSummary
   upload?: OwnBookView
   entry: LibraryEntryView | null
 }
@@ -40,7 +38,6 @@ const firstName = (name: string | null) => (name ?? "").trim().split(/\s+/)[0] |
 
 export function libraryItems(input: {
   works: WorkSummary[]
-  classics: ClassicSummary[]
   books: OwnBookView[]
   shared: OwnBookView[]
   entries: LibraryEntryView[]
@@ -83,23 +80,6 @@ export function libraryItems(input: {
     ),
     ...input.books.map(upload),
     ...input.shared.map(upload),
-    ...input.classics.map((classic) =>
-      withEntry({
-        key: bookKey("classic", classic.id),
-        kind: "classic",
-        id: classic.id,
-        title: classic.title,
-        author: classic.author,
-        source: "classic",
-        format: "book",
-        genres: classic.genres,
-        addedAt: "",
-        href: `/classics/${classic.id}`,
-        label: "Classic",
-        private: false,
-        classic,
-      }),
-    ),
   ]
 }
 
@@ -152,14 +132,13 @@ export function filterLibrary(items: LibraryItem[], filters: LibraryFilters): Li
     .sort(compare[filters.sort])
 }
 
-/** The genres to choose from: every book's, but not "Classics", which the source filter covers. */
+/** The genres to choose from: every book's. */
 export function libraryGenres(items: LibraryItem[]): string[] {
   const names = new Map<string, string>()
-  const skip = genreKey(CLASSICS_GENRE)
   for (const item of items) {
     for (const genre of item.genres) {
       const key = genreKey(genre)
-      if (key && key !== skip && !names.has(key)) names.set(key, genre)
+      if (key && !names.has(key)) names.set(key, genre)
     }
   }
   return [...names.values()].sort((left, right) => left.localeCompare(right))

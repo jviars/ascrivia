@@ -2297,12 +2297,20 @@ button.glass-pill-title:hover {
   --reader-line: rgba(233, 225, 211, 0.14);
 }
 
+/* A PDF's pages at night: white paper turned dark and black ink light, with colors kept their hue. The
+   shadow comes after the turn, or it would glow white. */
+.e-reader-night .e-reader-pdf-page {
+  box-shadow: none;
+  filter: invert(0.88) hue-rotate(180deg) drop-shadow(0 8px 24px rgb(0 0 0 / 0.45));
+}
+
 .e-reader-frame {
   flex: 1;
   min-height: 0;
   min-width: 0;
   overflow: hidden;
-  padding: max(4.5rem, calc(env(safe-area-inset-top) + 3.25rem)) max(1.35rem, calc((100vw - 42rem) / 2)) max(5.5rem, calc(env(safe-area-inset-bottom) + 3.75rem));
+  /* Clear of the bars above and below (about 3.9rem and 5.1rem, more beside a phone's notch and home bar). */
+  padding: max(4.5rem, calc(env(safe-area-inset-top) + 3.75rem)) max(1.35rem, calc((100vw - 42rem) / 2)) max(6.25rem, calc(env(safe-area-inset-bottom) + 5.5rem));
 }
 
 .e-reader-measure {
@@ -2422,8 +2430,7 @@ button.glass-pill-title:hover {
   text-indent: 0;
 }
 
-/* What classics bring (scripts/classics/convert.ts): letters and epigraphs, lists and endnotes, poems
-   set line by line, plays as speeches, and the odd table. */
+/* What a reader's own EPUBs bring: letters and epigraphs, lists and endnotes, and the odd table. */
 .e-reader-flow blockquote {
   margin: 0.9em 0 0.9em 1.5em;
 }
@@ -2453,45 +2460,6 @@ button.glass-pill-title:hover {
   margin: 1.4em auto;
   border: 0;
   border-top: 1px solid var(--reader-line);
-}
-
-.e-reader-flow p.reader-verse {
-  margin: 0 0 0.9em;
-  text-indent: 0;
-}
-
-.e-reader-flow .reader-indent-1 {
-  margin-left: 1.5em;
-}
-
-.e-reader-flow .reader-indent-2 {
-  margin-left: 3em;
-}
-
-.e-reader-flow .reader-indent-3 {
-  margin-left: 4.5em;
-}
-
-.e-reader-flow .reader-indent-4 {
-  margin-left: 6em;
-}
-
-.e-reader-flow p.reader-speech {
-  margin: 0 0 0.55em;
-  text-indent: 0;
-}
-
-.e-reader-flow .reader-persona {
-  margin-right: 0.35em;
-  font-variant: small-caps;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-}
-
-.e-reader-flow p.reader-attribution {
-  text-align: right;
-  text-indent: 0;
-  font-style: italic;
 }
 
 .e-reader-flow table {
@@ -2677,6 +2645,9 @@ button.glass-pill-title:hover {
   border: 1px solid var(--reader-line);
   border-radius: 1.15rem;
   background: var(--reader-chrome);
+  /* Blurs the page behind, so its words don't show through the panel's own. */
+  -webkit-backdrop-filter: blur(18px);
+  backdrop-filter: blur(18px);
   padding: 1rem 0.85rem;
   box-shadow: 0 18px 40px rgba(0, 0, 0, 0.16);
   transform-origin: top right;

@@ -1,14 +1,14 @@
 "use client"
 
 // The Library: every book a reader can read here, in one place. That's what the circle has published,
-// the classics, the EPUBs and PDFs they added (and the ones others shared with the circle), and the
-// books by people they follow.
+// the EPUBs and PDFs they added (and the ones others shared with the circle), and the books by people
+// they follow.
 // - The tabs show the ones they're reading, want to read or have finished.
 // - The filters narrow it by where a book is from, its format, its genre or a shelf of their own.
-// - The ⋯ on each card opens the book's details (components/library/book-sheet.tsx).
-// ?tab= picks a tab; ?from= (yours, classics, circle, following) picks where books come from.
+// - The ⋯ beside each title opens the book's details (components/library/book-sheet.tsx).
+// ?tab= picks a tab; ?from= (yours, circle, following) picks where books come from.
 
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import Link from "next/link"
 import { useSearchParams } from "next/navigation"
 import { BookOpen, Library, Lock, MoreHorizontal, Pencil, Plus, Search, SlidersHorizontal, Trash2, Upload } from "lucide-react"
@@ -39,7 +39,6 @@ import { Progress } from "@/components/ui/progress"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { formatBytes } from "@/components/usage/format"
 import { useCloudQuery } from "@/hooks/use-cloud-query"
-import { rankClassics } from "@/lib/classics/catalog"
 import { getCommunity } from "@/lib/cloud/client"
 import { formatRelativeTime } from "@/lib/community/text"
 import { readEpub } from "@/lib/epub-import"
@@ -68,12 +67,9 @@ import { pdfDetails } from "@/lib/pdf-view"
 import type { ReaderBook } from "@/lib/reader-book"
 import { cn } from "@/lib/utils"
 
-// With nothing asked for, the classics come a genre at a time, so a row isn't all one kind of book.
-const ALL_CLASSICS = rankClassics([]).rest
-
-const SOURCES = { all: "Everything", circle: "The circle", classic: "Classics", yours: "Yours", following: "Following" } as const
+const SOURCES = { all: "Everything", circle: "The circle", yours: "Yours", following: "Following" } as const
 type Source = keyof typeof SOURCES
-const FROM: Record<string, Source> = { yours: "yours", classics: "classic", circle: "circle", following: "following" }
+const FROM: Record<string, Source> = { yours: "yours", circle: "circle", following: "following" }
 
 const TAB_NAMES: Record<LibraryTab, string> = { all: "All books", reading: "Reading", want: "Want to read", finished: "Finished" }
 
@@ -141,7 +137,7 @@ function LibraryShelves() {
   }, [])
 
   const items = useMemo(
-    () => libraryItems({ works: works ?? [], classics: ALL_CLASSICS, books: uploads?.books ?? [], shared: uploads?.shared ?? [], entries: entries ?? [] }),
+    () => libraryItems({ works: works ?? [], books: uploads?.books ?? [], shared: uploads?.shared ?? [], entries: entries ?? [] }),
     [entries, uploads, works],
   )
   const filters: LibraryFilters = { tab, source: source === "following" ? "all" : source, shelfId, format, genre, query, sort }
@@ -213,7 +209,7 @@ function LibraryShelves() {
     }
   }
 
-  // A published book or a classic opens on its own page; an upload opens here.
+  // A published book opens on its own page; an upload opens here.
   const read = async (item: LibraryItem) => {
     if (!item.upload) return
     if (item.format === "pdf") return setOpen({ item, book: null })
@@ -264,7 +260,7 @@ function LibraryShelves() {
     <div>
       <PageHeader
         title="Library"
-        description="Every book you can read here, in one place: what the circle has published, the classics, and your own EPUBs and PDFs."
+        description="Every book you can read here, in one place: what the circle has published and your own EPUBs and PDFs."
         actions={
           <Button disabled={adding !== null || uploads === null} onClick={() => input.current?.click()}>
             <Upload />
@@ -351,7 +347,7 @@ function LibraryShelves() {
             <h2 id="your-shelves" className="mb-1 font-serif text-xl">
               Your shelves
             </h2>
-            <p className="mb-3 text-[13px] text-muted-foreground">Sort any book onto shelves of your own, from the ⋯ on its cover. Only you see them.</p>
+            <p className="mb-3 text-[13px] text-muted-foreground">Sort any book onto shelves of your own, from the ⋯ beside its title. Only you see them.</p>
             <div className="flex flex-wrap gap-2">
               {shelves.map((entry) => {
                 const on = shelfId === entry.id
@@ -414,7 +410,7 @@ function LibraryShelves() {
                 : tab === "reading"
                   ? "Open any book and it shows here while you’re partway through."
                   : tab === "want"
-                    ? "Mark a book Want to read from the ⋯ on its cover, and it waits for you here."
+                    ? "Mark a book Want to read from the ⋯ beside its title, and it waits for you here."
                     : "Books you reach the end of show here."}
             </EmptyNote>
           ) : (
@@ -542,14 +538,14 @@ function AddingBook({ adding }: { adding: Adding }) {
   )
 }
 
-// Opening a published book or a classic from here goes straight to the reader on its page.
+// Opening a published book from here goes straight to the reader on its page.
 const readHref = (item: LibraryItem) => (item.href ? `${item.href}?read=1` : null)
 
 function ContinueCard({ item, onRead }: { item: LibraryItem; onRead: () => void }) {
   const fraction = item.entry?.fraction ?? 0
   const body = (
     <>
-      <LibraryCover item={item} sizes="56px" className="w-14 shrink-0" />
+      <LibraryCover item={item} className="w-14 shrink-0" />
       <span className="min-w-0 flex-1">
         <span className="line-clamp-2 text-[15px] font-semibold leading-snug">{item.title}</span>
         <span className="mt-0.5 block text-[13px] text-muted-foreground">
@@ -580,39 +576,56 @@ function LibraryCard({ item, opening, onRead, onDetails }: { item: LibraryItem; 
   const fraction = item.entry?.fraction ?? 0
   const cover = (
     <span className="relative block">
-      <LibraryCover item={item} sizes="(min-width: 640px) 200px, 45vw" className="transition-transform group-hover:-translate-y-1" />
-      {item.format !== "book" ? (
-        <span className="absolute bottom-2 left-2 rounded bg-black/55 px-1.5 py-0.5 text-[10.5px] font-bold uppercase tracking-wide text-white">{item.format}</span>
-      ) : null}
+      <LibraryCover item={item} className="transition-transform group-hover:-translate-y-1" />
       {opening ? <span className="absolute inset-0 flex items-center justify-center bg-black/35 text-sm font-semibold text-white">Opening…</span> : null}
     </span>
   )
   const text = (
     <>
-      <span className="mt-3 line-clamp-2 block break-words text-[15px] font-semibold leading-snug">{item.title}</span>
+      <span className="line-clamp-2 block break-words text-[15px] font-semibold leading-snug">{item.title}</span>
       <span className="block truncate text-xs text-muted-foreground">{item.author}</span>
     </>
   )
-  const linkClass = "group block w-full min-w-0 rounded-lg text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-4"
+  const linkClass = "block w-full min-w-0 rounded-lg text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-4"
+  // The cover and the words under it open the book; the ⋯ sits beside the title, off the cover's own lettering.
+  const open = (children: ReactNode, className: string, focusable: boolean) =>
+    item.href ? (
+      <Link href={item.href} className={className} tabIndex={focusable ? undefined : -1} aria-hidden={focusable ? undefined : true}>
+        {children}
+      </Link>
+    ) : (
+      <button type="button" className={className} onClick={onRead} aria-label={`Read ${item.title}`} tabIndex={focusable ? undefined : -1} aria-hidden={focusable ? undefined : true}>
+        {children}
+      </button>
+    )
   return (
-    <div className="relative min-w-0">
-      {item.href ? (
-        <Link href={item.href} className={linkClass}>
+    <div className="group min-w-0">
+      {open(
+        <>
           {cover}
-          {text}
-        </Link>
-      ) : (
-        <button type="button" className={linkClass} onClick={onRead} aria-label={`Read ${item.title}`}>
-          {cover}
-          {text}
-        </button>
+          {item.href ? <span className="sr-only">{item.title}</span> : null}
+        </>,
+        linkClass,
+        true,
       )}
+      <div className="mt-3 flex items-start gap-1">
+        {open(text, cn(linkClass, "flex-1"), false)}
+        <button
+          type="button"
+          onClick={onDetails}
+          aria-label={`${item.title}: your reading, shelves${item.upload?.mine ? " and details" : ""}`}
+          className="-mr-2 -mt-1.5 inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <MoreHorizontal className="h-4 w-4" />
+        </button>
+      </div>
       {status === "reading" ? (
         <span className="mt-1.5 block h-1 overflow-hidden rounded-full bg-overlay/[0.08]" aria-hidden="true">
           <span className="block h-full rounded-full bg-primary" style={{ width: percent(fraction) }} />
         </span>
       ) : null}
       <p className="mt-1 flex items-center gap-1 truncate text-xs text-muted-foreground">
+        {item.format !== "book" ? <span className="rounded-sm bg-overlay/[0.08] px-1 text-[10px] font-bold uppercase tracking-wide">{item.format}</span> : null}
         {item.private ? <Lock className="h-3 w-3 shrink-0" aria-label="Only you can see it" /> : null}
         {item.label}
       </p>
@@ -622,14 +635,6 @@ function LibraryCard({ item, opening, onRead, onDetails }: { item: LibraryItem; 
           {status === "reading" ? ` · ${percent(fraction)}` : ""}
         </p>
       ) : null}
-      <button
-        type="button"
-        onClick={onDetails}
-        aria-label={`${item.title}: your reading, shelves${item.upload?.mine ? " and details" : ""}`}
-        className="absolute right-1.5 top-1.5 inline-flex h-9 w-9 items-center justify-center rounded-full bg-black/45 text-white backdrop-blur-sm transition-colors hover:bg-black/65 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-      >
-        <MoreHorizontal className="h-4 w-4" />
-      </button>
     </div>
   )
 }

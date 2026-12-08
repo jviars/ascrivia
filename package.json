@@ -1,6 +1,6 @@
 {
   "name": "ascrivia",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "private": true,
   "license": "AGPL-3.0-only",
   "scripts": {
@@ -10,7 +10,7 @@
     "instance": "node scripts/instance.mjs",
     "lint": "eslint .",
     "typecheck": "next typegen && tsc --noEmit",
-    "test": "npm run test:stabilization && npm run test:server && npm run test:access && npm run test:usage && npm run test:apps && npm run test:guide && npm run test:notifications && npm run test:feeds && npm run test:backups && npm run test:files && npm run test:library && npm run test:packs && npm run test:community && npm run test:classics && npm run test:projects && npm run test:scrivener && npm run test:collab && npm run test:tools",
+    "test": "npm run test:stabilization && npm run test:server && npm run test:access && npm run test:usage && npm run test:apps && npm run test:guide && npm run test:notifications && npm run test:feeds && npm run test:backups && npm run test:files && npm run test:library && npm run test:packs && npm run test:community && npm run test:projects && npm run test:scrivener && npm run test:collab && npm run test:tools",
     "test:stabilization": "node --import tsx scripts/phase7-release-check.ts",
     "test:server": "node --import tsx scripts/server-check.ts",
     "test:access": "node --import tsx scripts/access-check.ts",
@@ -29,8 +29,6 @@
     "test:packs": "node --import tsx scripts/creator-packs-check.ts",
     "test:community": "node --import tsx scripts/community-check.ts",
     "packs:build": "node --import tsx scripts/build-sample-packs.ts",
-    "classics:import": "node --import tsx scripts/classics/import.ts",
-    "test:classics": "node --import tsx scripts/classics-check.ts",
     "test:projects": "node --import tsx scripts/project-storage-check.ts",
     "test:projects:postgres": "COMMUNITY_TEST_DB=postgres node --env-file-if-exists=.env.local --import tsx scripts/project-storage-check.ts",
     "start": "NODE_ENV=production node dist/server.mjs",

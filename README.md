@@ -239,8 +239,8 @@ note across the top of every page.
 
 **The shelf.** Publish a finished book or chapter to the circle's Library as a whole book, an
 excerpt or unlisted, with hearts, notes and follows. Following a book brings its new chapters from
-Lucy. The Library also holds 58 public-domain classics, and the EPUBs and PDFs each reader adds, kept
-to themselves or shared with the circle. Search, filter and sort it all in one place, put books on
+Lucy. The Library also holds the EPUBs and PDFs each reader adds, kept to themselves or shared with
+the circle, and reads them with a dark mode for night. Search, filter and sort it all in one place, put books on
 shelves of your own, and pick up where you left off on any device.
 
 **Keep going.** Word goals, challenges the circle runs together, a submissions tracker, a
@@ -313,7 +313,7 @@ npm run build          # next build, then the server (dist/server.mjs)
 ```
 
 `npm test` runs the editor, compile and save checks, the server, access and usage checks, the Stationer
-packs, the circle's rules, the classics, how projects are stored, Scrivener and RTF import, the writing
+packs, the circle's rules, the Library, how projects are stored, Scrivener and RTF import, the writing
 rooms, and the writing tools (book design, comparing drafts, suggestions and the year in writing).
 `npm run test:postgres` needs `TEST_DATABASE_URL`: the database `npm run dev:stack` starts works, and
 `scripts/test-database.ts` says how to start another. Never point it at a circle people use. Each suite
@@ -332,7 +332,7 @@ lists them).
 | [`deploy`](deploy) | The database image and the [Railway template guide](deploy/README.md) |
 | [`.railway`](.railway) | The circle as Railway Infrastructure as Code |
 | [`scripts`](scripts) | The server build, migrations, `npm run instance` and `dev:stack`, and the test suites |
-| [`docs`](docs) | The [guide to running a circle](docs/deploying.md), the [pack format](docs/creator-packs.md) and [how the classics are made](docs/classics.md) |
+| [`docs`](docs) | The [guide to running a circle](docs/deploying.md) and the [pack format](docs/creator-packs.md) |
 
 ## License
 

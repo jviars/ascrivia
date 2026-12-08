@@ -5,11 +5,11 @@
 // e-reader's place does.
 
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react"
-import { ChevronLeft, ChevronRight, FileText, X } from "lucide-react"
+import { ChevronLeft, ChevronRight, FileText, Moon, X } from "lucide-react"
 import type { PDFDocumentProxy, RenderTask } from "pdfjs-dist"
 import { readLocalStorage } from "@/lib/brand"
 import { openPdf } from "@/lib/pdf-view"
-import { loadReaderPreferences } from "@/lib/reader-book"
+import { loadReaderPreferences, saveReaderPreferences, toggledReaderTheme, type ReaderTheme } from "@/lib/reader-book"
 import { cn } from "@/lib/utils"
 import { remotePlace, type LibraryPlace } from "@/components/library/use-library-place"
 
@@ -57,7 +57,16 @@ export function PdfReader({
   const libraryRef = useRef(library)
   libraryRef.current = library
   const [size, setSize] = useState({ width: 0, height: 0 })
-  const [theme] = useState(() => loadReaderPreferences().theme)
+  const [theme, setTheme] = useState(() => loadReaderPreferences().theme)
+  // The light page to go back to from night; at night the pages are shown dark too.
+  const lastLight = useRef<ReaderTheme>(theme === "night" ? "paper" : theme)
+  const night = theme === "night"
+  const toggleNight = () => {
+    if (!night) lastLight.current = theme
+    const next = toggledReaderTheme(theme, lastLight.current)
+    setTheme(next)
+    saveReaderPreferences({ ...loadReaderPreferences(), theme: next })
+  }
 
   // The file, opened once.
   useEffect(() => {
@@ -192,14 +201,16 @@ export function PdfReader({
           <FileText className="h-4 w-4 opacity-70" />
           <span>{title}</span>
         </div>
-        <span className="w-10" aria-hidden="true" />
+        <button type="button" className={cn("e-reader-icon-btn", night && "is-active")} onClick={toggleNight} aria-label="Dark mode" aria-pressed={night} title="Dark mode">
+          <Moon className="h-5 w-5" />
+        </button>
       </header>
 
       <div ref={stageRef} className="absolute inset-x-3 bottom-[7.5rem] top-[4.5rem] flex items-center justify-center">
         {problem ? (
           <p className="e-reader-empty">{problem}</p>
         ) : doc ? (
-          <canvas ref={canvasRef} className="bg-white shadow-[0_8px_30px_rgba(0,0,0,0.18)]" aria-label={`Page ${page} of ${pages}`} role="img" />
+          <canvas ref={canvasRef} className="e-reader-pdf-page bg-white shadow-[0_8px_30px_rgba(0,0,0,0.18)]" aria-label={`Page ${page} of ${pages}`} role="img" />
         ) : (
           <p className="e-reader-empty">Opening…</p>
         )}

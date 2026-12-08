@@ -5,7 +5,6 @@
 
 import assert from "node:assert/strict"
 import { createMemoryDb } from "../lib/cloud/local-db"
-import { CLASSICS } from "../lib/classics/catalog"
 import type { WorkSummary } from "../lib/community/api"
 import { continueReading, filterLibrary, libraryGenres, libraryItems, NO_FILTERS, type LibraryFilters } from "../lib/library-view"
 import type { OwnBookView } from "../lib/own-books"
@@ -35,10 +34,12 @@ async function test(name: string, run: () => void | Promise<void>) {
   }
 }
 
-const CLASSIC = `classic:${CLASSICS[0].id}`
+// A published book everyone in the circle can open.
+const BOOK = "work:wrk_open"
 
-function circle() {
+async function circle() {
   const db = createMemoryDb()
+  await db.put("published", { id: "wrk_open", ownerId: "usr_cy", chapters: [] })
   let clock = Date.parse("2026-12-08T10:00:00.000Z")
   const now = () => new Date((clock += 1000))
   return {
@@ -50,12 +51,13 @@ function circle() {
 
 async function main() {
   await test("a reader marks books they can open, and only those", async () => {
-    const { db, ada } = circle()
-    const entry = await setLibraryEntry(ada, { book: CLASSIC, status: "want" })
-    assert.deepEqual([entry.book, entry.status, entry.fraction, entry.shelfIds], [CLASSIC, "want", 0, []])
-    await assert.rejects(setLibraryEntry(ada, { book: "classic:not-a-classic", status: "want" }), /isn’t in the Library/)
+    const { db, ada } = await circle()
+    const entry = await setLibraryEntry(ada, { book: BOOK, status: "want" })
+    assert.deepEqual([entry.book, entry.status, entry.fraction, entry.shelfIds], [BOOK, "want", 0, []])
+    await assert.rejects(setLibraryEntry(ada, { book: "work:not-a-work", status: "want" }), /isn’t in the Library/)
+    await assert.rejects(setLibraryEntry(ada, { book: "classic:emma", status: "want" }), /isn’t a book/, "the classics are gone")
     await assert.rejects(setLibraryEntry(ada, { book: "somewhere:else", status: "want" }), /isn’t a book/)
-    await assert.rejects(setLibraryEntry(ada, { book: CLASSIC, status: "borrowed" }), /want to read, reading or finished/)
+    await assert.rejects(setLibraryEntry(ada, { book: BOOK, status: "borrowed" }), /want to read, reading or finished/)
 
     await db.put("published", {
       id: "wrk_bo",
@@ -91,47 +93,47 @@ async function main() {
   })
 
   await test("reading past the start makes it a book they're reading, and reaching the end one they've finished", async () => {
-    const { ada } = circle()
+    const { ada } = await circle()
     const place = JSON.stringify({ chapterId: "c3", pageIndex: 2 })
     let entry = await saveLibraryPlace(ada, {
-      book: CLASSIC,
+      book: BOOK,
       fraction: 0,
       place,
     })
     assert.equal(entry.status, null, "opening it isn't reading it")
     entry = await saveLibraryPlace(ada, {
-      book: CLASSIC,
+      book: BOOK,
       fraction: 0.4213,
       place,
     })
     assert.deepEqual([entry.status, entry.fraction, entry.place], ["reading", 0.421, place])
     assert.ok(entry.readAt)
-    entry = await saveLibraryPlace(ada, { book: CLASSIC, fraction: 1, place })
+    entry = await saveLibraryPlace(ada, { book: BOOK, fraction: 1, place })
     assert.equal(entry.status, "finished")
     entry = await saveLibraryPlace(ada, {
-      book: CLASSIC,
+      book: BOOK,
       fraction: 0.2,
       place,
     })
     assert.deepEqual([entry.status, entry.fraction], ["finished", 0.2], "going back to a favourite part keeps it finished")
 
-    entry = await setLibraryEntry(ada, { book: CLASSIC, status: "want" })
+    entry = await setLibraryEntry(ada, { book: BOOK, status: "want" })
     assert.deepEqual([entry.status, entry.fraction, entry.place], ["want", 0, null], "wanting to read it again starts it over")
-    await assert.rejects(saveLibraryPlace(ada, { book: CLASSIC, fraction: "far", place }), /didn’t arrive/)
+    await assert.rejects(saveLibraryPlace(ada, { book: BOOK, fraction: "far", place }), /didn’t arrive/)
     await assert.rejects(
       saveLibraryPlace(ada, {
-        book: CLASSIC,
+        book: BOOK,
         fraction: 0.5,
         place: "x".repeat(600),
       }),
       /didn’t arrive/,
     )
-    assert.equal((await libraryEntry(ada, CLASSIC))?.status, "want")
+    assert.equal((await libraryEntry(ada, BOOK))?.status, "want")
     assert.equal(await libraryEntry(ada, "nonsense"), null)
   })
 
   await test("shelves are a reader's own: named once, renamed, and deleted without losing the books on them", async () => {
-    const { ada, bo } = circle()
+    const { db, ada, bo } = await circle()
     const research = await addShelf(ada, { name: "  Research   for book 2 " })
     assert.equal(research.name, "Research for book 2")
     await assert.rejects(addShelf(ada, { name: "research FOR book 2" }), /already have a shelf/)
@@ -141,7 +143,7 @@ async function main() {
     const theirs = await addShelf(bo, { name: "Bo's shelf" })
 
     const entry = await setLibraryEntry(ada, {
-      book: CLASSIC,
+      book: BOOK,
       shelfIds: [research.id, comfort.id, theirs.id, research.id, 7],
     })
     assert.deepEqual(entry.shelfIds.sort(), [research.id, comfort.id].sort(), "only their own shelves, once each")
@@ -164,18 +166,21 @@ async function main() {
       "the book stays, on its other shelf",
     )
 
+    await db.put("libraryEntries", { ...(await libraryEntry(ada, BOOK))!, id: "usr_ada:classic:emma", userId: "usr_ada", book: "classic:emma" })
+    assert.equal((await listLibrary(ada)).entries.length, 1, "a classic marked before 0.1.5 isn't listed")
+
     const others = await listLibrary(bo)
     assert.deepEqual([others.entries, others.shelves.map((shelf) => shelf.name)], [[], ["Bo's shelf"]], "nothing of Ada's reaches Bo")
   })
 
   await test("a reader has only so many shelves", async () => {
-    const { ada } = circle()
+    const { ada } = await circle()
     for (let index = 0; index < MAX_SHELVES; index += 1) await addShelf(ada, { name: `Shelf ${index}` })
     await assert.rejects(addShelf(ada, { name: "One more" }), /as many as fit/)
   })
 
   await test("a book that's gone comes off every reader's shelves", async () => {
-    const { db, ada, bo } = circle()
+    const { db, ada, bo } = await circle()
     await db.put("ownBooks", {
       id: "book_cy",
       ownerId: "usr_cy",
@@ -183,11 +188,11 @@ async function main() {
     })
     await setLibraryEntry(ada, { book: "own:book_cy", status: "want" })
     await setLibraryEntry(bo, { book: "own:book_cy", status: "reading" })
-    await setLibraryEntry(bo, { book: CLASSIC, status: "want" })
+    await setLibraryEntry(bo, { book: BOOK, status: "want" })
     await forgetLibraryBook(db, "own:book_cy")
     assert.deepEqual(
       (await db.find<{ id: string; book: string }>("libraryEntries", {})).map((entry) => entry.book),
-      [CLASSIC],
+      [BOOK],
     )
   })
 
@@ -219,7 +224,6 @@ async function main() {
     })
     const items = libraryItems({
       works: [work],
-      classics: CLASSICS.slice(0, 2),
       books: [
         upload("book_mine", {
           title: "Bird by Bird",
@@ -255,25 +259,17 @@ async function main() {
         {
           book: "own:book_mine",
           status: "reading",
-          shelfIds: [],
+          shelfIds: ["shelf_a"],
           fraction: 0.1,
           place: null,
           readAt: "2026-12-07T10:00:00.000Z",
-        },
-        {
-          book: `classic:${CLASSICS[0].id}`,
-          status: "finished",
-          shelfIds: ["shelf_a"],
-          fraction: 1,
-          place: null,
-          readAt: "2026-12-01T00:00:00.000Z",
         },
       ],
     })
     const label = (key: string) => items.find((item) => item.key === key)?.label
     assert.deepEqual(
-      [label("work:wrk_1"), label("own:book_mine"), label("own:book_shared"), label("own:book_theo"), label(`classic:${CLASSICS[0].id}`)],
-      ["Published here", "Only you", "Yours · shared with the circle", "Shared by Theo", "Classic"],
+      [label("work:wrk_1"), label("own:book_mine"), label("own:book_shared"), label("own:book_theo")],
+      ["Published here", "Only you", "Yours · shared with the circle", "Shared by Theo"],
     )
     const find = (change: Partial<LibraryFilters>) =>
       filterLibrary(items, {
@@ -283,13 +279,13 @@ async function main() {
         ...change,
       }).map((item) => item.title)
 
-    assert.deepEqual(find({}).slice(0, 4), ["Instructions to Light-Keepers", "A Packet", "Bird by Bird", "The Salt Orchard"], "newest first, the classics last")
+    assert.deepEqual(find({}).slice(0, 4), ["Instructions to Light-Keepers", "A Packet", "Bird by Bird", "The Salt Orchard"], "newest first")
     assert.deepEqual(find({ tab: "reading", sort: "read" }), ["Bird by Bird", "The Salt Orchard"])
     assert.deepEqual(find({ source: "yours", sort: "title" }), ["Bird by Bird", "A Packet"], "titles sort without their article")
     assert.deepEqual(find({ source: "circle", format: "pdf" }), ["Instructions to Light-Keepers"], "others' shared uploads are the circle's")
     assert.deepEqual(
-      find({ format: "book", shelfId: "shelf_a", sort: "title" }),
-      [CLASSICS[0].title, "The Salt Orchard"].sort((a, b) => a.replace(/^(the|a|an)\s+/i, "").localeCompare(b.replace(/^(the|a|an)\s+/i, ""))),
+      find({ shelfId: "shelf_a", sort: "title" }),
+      ["Bird by Bird", "The Salt Orchard"],
     )
     assert.deepEqual(
       find({ genre: "fantasies", query: "okafor salt" }),
@@ -300,7 +296,7 @@ async function main() {
       continueReading(items).map((item) => item.title),
       ["Bird by Bird", "The Salt Orchard"],
     )
-    assert.ok(libraryGenres(items).includes("Craft") && !libraryGenres(items).includes("Classics"))
+    assert.deepEqual(libraryGenres(items), ["Craft", "Fantasy"])
   })
 
   const failed = results.filter((result) => result.error)

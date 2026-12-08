@@ -77,7 +77,7 @@ const READER_ALLOWED_TAGS = [
   "strong",
   "sub",
   "sup",
-  // Tables only come from classics (Thoreau's accounts, Franklin's chart of virtues).
+  // Tables come from readers' own EPUBs.
   "table",
   "tbody",
   "td",
@@ -107,9 +107,8 @@ const readerSanitizeOptions: sanitizeHtml.IOptions = {
     blockquote: ["class"],
     hr: ["class"],
   },
-  // Only the classes the editor and the classics import (scripts/classics/convert.ts) write. Anything
-  // else could borrow the app's own layout classes ("fixed inset-0 z-50") to draw over the reader, for
-  // example a fake sign-in box.
+  // Only the classes the editor writes. Anything else could borrow the app's own layout classes
+  // ("fixed inset-0 z-50") to draw over the reader, for example a fake sign-in box.
   allowedClasses: {
     "*": [
       "page-break",
@@ -117,14 +116,6 @@ const readerSanitizeOptions: sanitizeHtml.IOptions = {
       "entity-mention",
       "inline-bookmark-mark",
       "reader-scene-title",
-      "reader-verse",
-      "reader-indent-1",
-      "reader-indent-2",
-      "reader-indent-3",
-      "reader-indent-4",
-      "reader-speech",
-      "reader-persona",
-      "reader-attribution",
     ],
   },
   allowedStyles: {
@@ -337,7 +328,8 @@ export const loadReaderPreferences = (): ReaderPreferences => {
 
   try {
     const raw = readLocalStorage(READER_PREFS_STORAGE_KEY)
-    if (!raw) return DEFAULT_READER_PREFERENCES
+    // Someone who hasn't chosen yet reads at night when the app is dark (its .dark class).
+    if (!raw) return { ...DEFAULT_READER_PREFERENCES, theme: document.documentElement.classList.contains("dark") ? "night" : DEFAULT_READER_PREFERENCES.theme }
     const parsed = JSON.parse(raw) as Record<string, unknown>
     const fontSize = typeof parsed.fontSize === "number" ? parsed.fontSize : Number(parsed.fontSize)
     return {
@@ -349,6 +341,9 @@ export const loadReaderPreferences = (): ReaderPreferences => {
     return DEFAULT_READER_PREFERENCES
   }
 }
+
+/** Night, or back to the light page they had: the readers' dark-mode button. */
+export const toggledReaderTheme = (theme: ReaderTheme, lastLight: ReaderTheme): ReaderTheme => (theme === "night" ? (lastLight === "night" ? "paper" : lastLight) : "night")
 
 export const saveReaderPreferences = (preferences: ReaderPreferences): void => {
   if (typeof window === "undefined") return

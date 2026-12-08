@@ -3,15 +3,14 @@
 // it's on, how far they got and where, and the shelves themselves. Only ever theirs: nobody else, the
 // circle's owner included, lists them.
 //
-// A book is "work:<id>" (published in the circle), "classic:<id>" or "own:<id>" (an uploaded EPUB or
-// PDF, the reader's own or one shared with the circle). Each is checked when it's first marked, so a
-// reader's records only name books they can open.
+// A book is "work:<id>" (published in the circle) or "own:<id>" (an uploaded EPUB or PDF, the reader's
+// own or one shared with the circle). Each is checked when it's first marked, so a reader's records only
+// name books they can open. Records of the classics ("classic:<id>"), taken out in 0.1.5, aren't listed.
 //
 // No "server-only" here, so the tests can reach it.
 
 import type { CloudDb, CloudRecord, CloudWhere } from "../cloud/local-db"
 import { createId } from "../cloud/local-db"
-import { CLASSICS } from "../classics/catalog"
 import { CommunityError } from "../community/api"
 import type { PublishedWork } from "../community/types"
 import { READING_STATUSES, SHELF_NAME_MAX, type LibraryEntryView, type ReadingStatus, type ShelfView } from "../library"
@@ -49,8 +48,7 @@ export const FINISHED_AT = 0.99
 const invalid = (message: string) => new CommunityError("invalid", message)
 const stamp = (deps: LibraryDeps) => (deps.now ?? (() => new Date()))().toISOString()
 const entryId = (userId: string, book: string) => `${userId}:${book}`
-const BOOK = /^(work|classic|own):([A-Za-z0-9_-]{1,100})$/
-const CLASSIC_IDS = new Set(CLASSICS.map((classic) => classic.id))
+const BOOK = /^(work|own):([A-Za-z0-9_-]{1,100})$/
 
 const entryView = (record: LibraryEntryRecord): LibraryEntryView => ({
   book: record.book,
@@ -82,7 +80,6 @@ async function canOpen(deps: LibraryDeps, book: string): Promise<boolean> {
   const match = BOOK.exec(book)
   if (!match) return false
   const [, kind, id] = match
-  if (kind === "classic") return CLASSIC_IDS.has(id)
   if (kind === "own") return Boolean(await readableOwnBook(deps.db, deps.userId, id))
   const work = (await deps.db.query<PublishedWork>("published", { where: { id }, limit: 1, listing: true }))[0]
   return Boolean(work) && (work.ownerId === deps.userId || !(await blockedBetween(deps.db, deps.userId, work.ownerId)))
@@ -106,7 +103,7 @@ export async function listLibrary(deps: LibraryDeps): Promise<{ entries: Library
     deps.db.find<LibraryEntryRecord>("libraryEntries", { userId: deps.userId }),
     deps.db.find<ShelfRecord>("shelves", { ownerId: deps.userId }),
   ])
-  return { entries: entries.map(entryView), shelves: shelves.sort((left, right) => left.name.localeCompare(right.name)).map(shelfView) }
+  return { entries: entries.filter((entry) => BOOK.test(entry.book)).map(entryView), shelves: shelves.sort((left, right) => left.name.localeCompare(right.name)).map(shelfView) }
 }
 
 /** What they keep about one book, or null. */

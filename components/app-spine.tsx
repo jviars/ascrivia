@@ -109,7 +109,7 @@ interface SpineItem {
 export const SPINE_ITEMS: SpineItem[] = [
   { href: "/home", label: "Desk", icon: DeskIcon, phone: true },
   { href: "/projects", label: "Projects", icon: ProjectsIcon, also: ["/write"], phone: true },
-  { href: "/library", label: "Library", icon: LibraryIcon, also: ["/shared", "/books", "/read", "/classics"], phone: true },
+  { href: "/library", label: "Library", icon: LibraryIcon, also: ["/shared", "/books", "/read"], phone: true },
   { href: "/community", label: "Circle", icon: CircleIcon, also: ["/groups", "/u"], phone: true },
   { href: "/challenges", label: "Challenges", icon: ChallengesIcon, phone: true },
 ]

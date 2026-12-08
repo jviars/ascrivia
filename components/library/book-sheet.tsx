@@ -177,7 +177,7 @@ function SheetBody({ item, shelves, canTakeDown, onClose, onRead, onSaved, onRem
 
       <div className="flex gap-5">
         <div className="w-24 shrink-0 sm:w-28">
-          <LibraryCover item={item} coverId={editable ? coverId : undefined} sizes="112px" />
+          <LibraryCover item={item} coverId={editable ? coverId : undefined} />
           {editable ? (
             <>
               <Button variant="ghost" size="sm" className="mt-2 w-full" disabled={busy === "cover"} onClick={() => coverInput.current?.click()}>

@@ -1,7 +1,7 @@
 "use client"
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react"
-import { Book, Check, ChevronLeft, ChevronRight, Heart, Hourglass, Laugh, List, MessageSquareQuote, CircleHelp, Type, X, type LucideIcon } from "lucide-react"
+import { Book, Check, ChevronLeft, ChevronRight, Heart, Hourglass, Laugh, List, MessageSquareQuote, CircleHelp, Moon, Type, X, type LucideIcon } from "lucide-react"
 import { normalizeAnchorText } from "@/lib/comment-utils"
 import type { ReactionKind } from "@/lib/community/types"
 import { cn } from "@/lib/utils"
@@ -18,6 +18,7 @@ import {
   saveReaderPreferences,
   saveReaderProgress,
   toGlobalPage,
+  toggledReaderTheme,
   type ReaderBook,
   type ReaderChapter,
   type ReaderFont,
@@ -408,6 +409,12 @@ export function EReader(props: EReaderProps) {
   const setTheme = (theme: ReaderTheme) => {
     setPreferences((prev) => ({ ...prev, theme }))
   }
+  // The light page to go back to from night.
+  const lastLight = useRef<ReaderTheme>("paper")
+  useEffect(() => {
+    if (preferences.theme !== "night") lastLight.current = preferences.theme
+  }, [preferences.theme])
+  const night = preferences.theme === "night"
 
   const setFont = (font: ReaderFont) => {
     setPreferences((prev) => ({ ...prev, font }))
@@ -522,6 +529,16 @@ export function EReader(props: EReaderProps) {
             aria-label="Table of contents"
           >
             <List className="h-5 w-5" />
+          </button>
+          <button
+            type="button"
+            className={cn("e-reader-icon-btn", night && "is-active")}
+            onClick={() => setTheme(toggledReaderTheme(preferences.theme, lastLight.current))}
+            aria-label="Dark mode"
+            aria-pressed={night}
+            title="Dark mode"
+          >
+            <Moon className="h-5 w-5" />
           </button>
           <button
             type="button"

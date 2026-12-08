@@ -4,6 +4,20 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.1.5] - 2026-12-07
+
+### Added
+- A dark mode button (the moon) in the top bar of the e-reader and the PDF reader. It turns the page dark, and back to the page you had, and remembers your choice. PDF pages go dark too.
+- A reader who hasn't picked a page color yet starts dark when Ascrivia is in dark mode.
+
+### Fixed
+- The Library's ⋯ sits beside each book's title instead of over its cover, and EPUB or PDF is marked under the title, so a cover's own lettering is never hidden. Small covers fit their whole title.
+- The e-reader's page stops above its bottom bar, so the last line isn't half hidden, and clears the top bar beside a phone's notch.
+- The e-reader's panels blur the page behind them, so its words don't show through.
+
+### Removed
+- The public-domain classics. The Library holds what the circle publishes and the EPUBs and PDFs readers add, and the app is about 50 MB smaller to download and deploy. Old links to a classic, or to Library → Classics, open the Library.
+
 ## [0.1.4] - 2026-12-07
 
 ### Added

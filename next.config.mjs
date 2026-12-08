@@ -31,22 +31,15 @@ const nextConfig = {
   // know what built the site.
   poweredByHeader: false,
   // Admin became Settings → People, Circle and Inbox. The same ?tab= names work, so an old link or a
-  // bookmark lands on the right section (and ?kind= on the Inbox) with its query kept.
+  // bookmark lands on the right section (and ?kind= on the Inbox) with its query kept. The classics were
+  // taken out in 0.1.5, so a link to one, or to Library → Classics, opens the Library.
   async redirects() {
     return [
       { source: "/admin", destination: "/settings?tab=people", permanent: false, missing: [{ type: "query", key: "tab" }] },
       { source: "/admin", destination: "/settings", permanent: false },
       { source: "/admin/:path*", destination: "/settings?tab=people", permanent: false },
-    ]
-  },
-  async headers() {
-    return [
-      {
-        // Classics' text and covers. Ascrivia asks for them with ?v=<version> (lib/classics/catalog.ts),
-        // so a changed file gets a new address and browsers can keep each one for a year.
-        source: "/classics/:path*",
-        headers: [{ key: "Cache-Control", value: "public, max-age=31536000, immutable" }],
-      },
+      { source: "/classics/:path*", destination: "/library", permanent: false },
+      { source: "/library/classics", destination: "/library", permanent: false },
     ]
   },
   turbopack: {

@@ -1,7 +1,7 @@
 // Genres are free text, so matching compares a loose key ("Sci-Fi" and "science fiction" match). Used
-// by the Library's genre filter and by the classics.
+// by the Library's genre filter.
 
-// The genres the classics are filed under (scripts/classics/titles.ts), and the ones a writer is offered.
+// The genres a writer is offered.
 export const SUGGESTED_GENRES = [
   "Fantasy",
   "Science Fiction",

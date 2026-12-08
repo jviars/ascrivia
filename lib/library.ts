@@ -9,9 +9,9 @@ import { getAuth } from "./cloud/client"
 export const READING_STATUSES = ["want", "reading", "finished"] as const
 export type ReadingStatus = (typeof READING_STATUSES)[number]
 
-// A book in the Library, whichever shelf it came from: a published book ("work:<id>"), a classic
-// ("classic:<id>") or an uploaded EPUB or PDF ("own:<id>").
-export type BookKind = "work" | "classic" | "own"
+// A book in the Library, whichever shelf it came from: a published book ("work:<id>") or an uploaded
+// EPUB or PDF ("own:<id>").
+export type BookKind = "work" | "own"
 export const bookKey = (kind: BookKind, id: string) => `${kind}:${id}`
 
 export interface LibraryEntryView {
