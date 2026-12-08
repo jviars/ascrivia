@@ -35,8 +35,8 @@ hosting, which comes to a few dollars a month.
 
 ## What it looks like
 
-These are screenshots of Ascrivia as it runs, from a demo circle on one computer: the writing room and the
-reader on a phone from 0.1.7, the rest from 0.1.0. The names and words are made up.
+These are screenshots of Ascrivia as it runs, from a demo circle on one computer: the writing room, the
+reader on a phone and the Library from 0.1.7, the rest from 0.1.0. The names and words are made up.
 
 <p align="center">
   <img src="docs/screenshots/write.webp" alt="The writing room at night: a manuscript's binder on the left with its parts, chapters, notes and research, a scene on the page, today's word goal above it, and the Write, Plan, Review and Publish modes along the top" width="100%">
@@ -64,11 +64,11 @@ reader on a phone from 0.1.7, the rest from 0.1.0. The names and words are made 
     <td align="center"><em>The circle: a board, its members, and sprints to write together.</em></td>
   </tr>
   <tr>
-    <td width="50%"><img src="docs/screenshots/library.webp" alt="The library: books the circle's writers have published, with hearts and word counts"></td>
+    <td width="50%"><img src="docs/screenshots/library.webp" alt="The Library: two books to continue reading, then every book in one place, your own EPUB and PDF beside four books the circle's writers have published and a series stacked as one card, with tabs for Reading, Want to read and Finished"></td>
     <td width="50%"><img src="docs/screenshots/book.webp" alt="A published book: its cover, contents, and notes from readers in the circle"></td>
   </tr>
   <tr>
-    <td align="center"><em>The library: what the circle has published.</em></td>
+    <td align="center"><em>The Library: the circle's books and your own, in one place.</em></td>
     <td align="center"><em>A friend's book, with notes from readers.</em></td>
   </tr>
   <tr>
