@@ -4,6 +4,17 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.1.6] - 2026-12-08
+
+### Added
+- Pages turn like paper. In the e-reader, the comic reader and the PDF reader, a page curls over as you tap, swipe or press a key, its back showing faintly through. In the e-reader and the comic reader you can drag it over with your finger, and it falls back if you let go early. Choose **Curl**, **Slide** or **None** under Appearance (the comic reader's settings). If your device asks for less motion, pages start without moving. In all three readers a tap in the middle of the page shows or hides the bars, and a tap at either side turns the page.
+- Tap the page count at the bottom to switch between pages left in the chapter, pages left in the book, and the page you're on. While the bars are hidden it stays quietly under the page.
+- EPUBs keep their pictures. Illustrations sit in the text, as large as the page allows, and a picture on a page of its own (a map, a plate, a light novel's color pages) gets a page of its own.
+- Comics and manga. Add a CBZ, or an EPUB whose pages are each a picture, and it opens in a reader made for pictures: each page as large as the screen allows, two side by side on a wide screen held sideways, the cover on its own. Manga turn right to left, as the book says or as you choose for that book. A comic's title, writer and reading direction come from its ComicInfo.xml, and its first page is its cover.
+
+### Fixed
+- Escape closes a reader's open panel first, instead of the whole book.
+
 ## [0.1.5] - 2026-12-07
 
 ### Added

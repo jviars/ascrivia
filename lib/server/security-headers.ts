@@ -66,7 +66,8 @@ export function securityHeaders(page: PageAddress): Record<string, string> {
   // Only over HTTPS, and only for this address: an owner's own domain may have other sites under it
   // that aren't on HTTPS.
   if (page.https) headers["Strict-Transport-Security"] = "max-age=31536000"
-  if (page.path.startsWith("/api/media/")) headers["Content-Security-Policy"] = MEDIA_POLICY
+  // Uploaded images, and the pictures in readers' own books (app/api/books/[id]/pictures).
+  if (page.path.startsWith("/api/media/") || /^\/api\/books\/[^/]+\/pictures\//.test(page.path)) headers["Content-Security-Policy"] = MEDIA_POLICY
   else if (isHtml(page.contentType)) headers["Content-Security-Policy"] = contentSecurityPolicy(page)
   return headers
 }

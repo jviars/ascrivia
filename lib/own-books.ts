@@ -1,4 +1,4 @@
-// The browser's side of the books writers upload to read (an EPUB or a PDF): only theirs, unless they
+// The browser's side of the books writers upload to read (an EPUB, a PDF or a comic): only theirs, unless they
 // share one with the circle. The server keeps them (lib/server/own-books.ts, app/api/books). Errors come
 // back as AuthError with the server's words.
 
@@ -11,7 +11,7 @@ export interface OwnBookView {
   id: string
   title: string
   author: string
-  format: "epub" | "pdf"
+  format: "epub" | "pdf" | "cbz"
   bytes: number
   // An EPUB's; a PDF's aren't counted.
   words: number
@@ -29,14 +29,28 @@ export interface OwnBookView {
 
 export const OWN_BOOK_GENRES_MAX = 6
 
-// An EPUB's text as the browser read it (lib/epub-import.ts). The server cleans it into what the reader opens.
+// An EPUB's or a comic's text as the browser read it (lib/epub-import.ts). The server cleans it into what the
+// reader opens, and takes out the pictures it shows ("zip:<path in the file>").
 export interface OwnBookText {
   title: string
   author: string
   chapters: { title: string; html: string }[]
+  // All pictures, a page or two at a time; pages turned right to left (manga).
+  layout?: "pictures"
+  direction?: "rtl"
 }
 
-export const OWN_BOOK_ACCEPT = ".epub,.pdf,application/epub+zip,application/pdf"
+export const OWN_BOOK_ACCEPT = ".epub,.pdf,.cbz,application/epub+zip,application/pdf,application/vnd.comicbook+zip,application/x-cbz"
+
+/** What kind of book a file is, by its name or type, or null for one the Library doesn't take. */
+export const ownBookKind = (file: { name: string; type: string }): "epub" | "pdf" | "cbz" | null =>
+  /\.pdf$/i.test(file.name) || file.type === "application/pdf"
+    ? "pdf"
+    : /\.epub$/i.test(file.name) || file.type === "application/epub+zip"
+      ? "epub"
+      : /\.cbz$/i.test(file.name) || /^application\/(vnd\.comicbook\+zip|x-cbz)$/.test(file.type)
+        ? "cbz"
+        : null
 
 // Theirs, and the ones others in the circle shared.
 export const listOwnBooks = () => send<{ books: OwnBookView[]; shared: OwnBookView[]; maxBytes: number; canTakeDown: boolean }>("/api/books", { method: "GET", signedIn: true })
@@ -96,6 +110,8 @@ async function postWithProgress(path: string, body: FormData, onProgress: (sent:
 export async function addOwnBook(file: File, made: { text: OwnBookText } | { title: string; author: string }, onProgress?: (sent: number) => void): Promise<OwnBookView> {
   const form = new FormData()
   form.set("file", file, file.name)
+  // A comic is a zip as an EPUB is; only its name says which.
+  if (ownBookKind(file) === "cbz") form.set("format", "cbz")
   if ("text" in made) form.set("text", new Blob([JSON.stringify(made.text)], { type: "application/json" }), "text.json")
   else {
     form.set("title", made.title)
@@ -108,11 +124,13 @@ export async function addOwnBook(file: File, made: { text: OwnBookText } | { tit
   return payload.book
 }
 
-/** An EPUB's text, as the e-reader opens it. */
+/** An EPUB's or a comic's text, as the reader opens it, with the link its pictures are shown from. */
 export async function ownBookText(id: string): Promise<ReaderBook> {
   const response = await signedInFetch(`/api/books/${encodeURIComponent(id)}/text`)
   if (!response.ok) throw await failure(response)
-  return (await response.json()) as ReaderBook
+  const book = (await response.json()) as ReaderBook
+  const pictures = response.headers.get("x-book-pictures")
+  return pictures?.startsWith("/api/books/") ? { ...book, pictureUrl: pictures } : book
 }
 
 /** A book's file as it was uploaded: a PDF to show, or either to download. */

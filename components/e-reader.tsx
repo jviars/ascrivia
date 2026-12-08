@@ -1,12 +1,14 @@
 "use client"
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react"
+import { flushSync } from "react-dom"
 import { Book, Check, ChevronLeft, ChevronRight, Heart, Hourglass, Laugh, List, MessageSquareQuote, CircleHelp, Moon, Type, X, type LucideIcon } from "lucide-react"
 import { normalizeAnchorText } from "@/lib/comment-utils"
 import type { ReactionKind } from "@/lib/community/types"
 import { cn } from "@/lib/utils"
 import type { QuillProject } from "@/lib/project-types"
 import { remotePlace, type LibraryPlace } from "@/components/library/use-library-place"
+import { startTurn, turnPage, type PageTurn } from "@/components/reader/page-turn"
 import {
   buildReaderBook,
   readerPageHtml,
@@ -15,6 +17,9 @@ import {
   getChapterPageCounts,
   loadReaderPreferences,
   loadReaderProgress,
+  nextReaderCounter,
+  READER_PAGE_TURNS,
+  readerLocation,
   saveReaderPreferences,
   saveReaderProgress,
   toGlobalPage,
@@ -130,6 +135,8 @@ function ReaderFlow({
       flow.style.width = `${width}px`
       flow.style.height = `${height}px`
       flow.style.columnWidth = `${width}px`
+      // How tall a picture may be: a page (lib/reader-book.ts).
+      flow.style.setProperty("--reader-page-height", `${height}px`)
       const count = Math.max(1, Math.round(flow.scrollWidth / width) || 1)
       setPageWidth(width)
       onPageCount(count)
@@ -138,7 +145,12 @@ function ReaderFlow({
     measure()
     const observer = new ResizeObserver(measure)
     observer.observe(measureBox)
-    return () => observer.disconnect()
+    // A picture whose size the book didn't say takes its room once it arrives.
+    flow.addEventListener("load", measure, true)
+    return () => {
+      observer.disconnect()
+      flow.removeEventListener("load", measure, true)
+    }
   }, [chapter.html, chapter.id, font, fontSize, onPageCount])
 
   return (
@@ -183,6 +195,8 @@ export function EReader(props: EReaderProps) {
   const [panel, setPanel] = useState<ReaderPanel>(null)
   const overlayRef = useRef<HTMLDivElement>(null)
   const pointerRef = useRef<{ id: number; x: number; y: number; t: number } | null>(null)
+  // A page being turned by the reader's finger: how far, how fast, and how to go back if they let it fall back.
+  const dragRef = useRef<{ turn: PageTurn; forward: boolean; width: number; x: number; t: number; speed: number; undo: () => void } | null>(null)
   const restoredRef = useRef(false)
   // Set once the reader moves themselves, so neither a late place from the server nor opening the book
   // is taken for reading it.
@@ -290,7 +304,10 @@ export function EReader(props: EReaderProps) {
     setPanel(null)
   }, [book.chapters.length])
 
-  const goNext = useCallback(() => {
+  const canNext = pageIndex < pageCount - 1 || chapterIndex < book.chapters.length - 1
+  const canPrev = pageIndex > 0 || chapterIndex > 0
+
+  const stepNext = () => {
     if (pageIndex < pageCount - 1) {
       touchedRef.current = true
       preferLastPageRef.current = false
@@ -300,9 +317,9 @@ export function EReader(props: EReaderProps) {
     if (chapterIndex < book.chapters.length - 1) {
       goToChapter(chapterIndex + 1, 0, false)
     }
-  }, [book.chapters.length, chapterIndex, goToChapter, pageCount, pageIndex])
+  }
 
-  const goPrev = useCallback(() => {
+  const stepPrev = () => {
     if (pageIndex > 0) {
       touchedRef.current = true
       preferLastPageRef.current = false
@@ -312,7 +329,20 @@ export function EReader(props: EReaderProps) {
     if (chapterIndex > 0) {
       goToChapter(chapterIndex - 1, 0, true)
     }
-  }, [chapterIndex, goToChapter, pageIndex])
+  }
+
+  const pageElement = () => overlayRef.current?.querySelector<HTMLElement>(".e-reader-frame") ?? null
+
+  // A page turned by a tap, a key or a swipe, turning as the reader chose (Appearance → Page turns).
+  const turn = (forward: boolean) => {
+    if (forward ? !canNext : !canPrev) return
+    const step = forward ? stepNext : stepPrev
+    const host = overlayRef.current
+    if (preferences.pageTurn === "none" || !host || dragRef.current) return step()
+    void turnPage({ host, page: pageElement, style: preferences.pageTurn, forward, change: () => flushSync(step) })
+  }
+  const goNext = () => turn(true)
+  const goPrev = () => turn(false)
 
   const handlePageCount = useCallback((count: number) => {
     const nextCount = Math.max(1, count)
@@ -334,20 +364,13 @@ export function EReader(props: EReaderProps) {
     const bounds = overlayRef.current?.getBoundingClientRect()
     if (!bounds) return
     const x = (clientX - bounds.left) / bounds.width
-    if (chromeVisible) {
-      setChromeVisible(false)
-      setPanel(null)
-      return
-    }
-    if (x < 0.28) {
-      goPrev()
-      return
-    }
-    if (x > 0.72) {
-      goNext()
-      return
-    }
-    setChromeVisible(true)
+    // As in Apple Books: a tap in the middle shows or hides the bars, one at a side turns the page and
+    // hides them; with a panel open, a tap only closes it.
+    if (panel) return setPanel(null)
+    if (x >= 0.28 && x <= 0.72) return setChromeVisible((shown) => !shown)
+    setChromeVisible(false)
+    if (x < 0.28) goPrev()
+    else goNext()
   }
 
   const onPointerDown = (event: PointerEvent<HTMLDivElement>) => {
@@ -355,10 +378,76 @@ export function EReader(props: EReaderProps) {
     pointerRef.current = { id: event.pointerId, x: event.clientX, y: event.clientY, t: Date.now() }
   }
 
+  // Dragging turns the page under the finger, as a book's does; letting go finishes the turn, or lets the
+  // page fall back if it hadn't gone far. Not where words are selected to comment on: there a swipe turns.
+  const onPointerMove = (event: PointerEvent<HTMLDivElement>) => {
+    const start = pointerRef.current
+    if (!start || start.id !== event.pointerId) return
+    const drag = dragRef.current
+    const dx = event.clientX - start.x
+    if (drag) {
+      const now = performance.now()
+      const moved = (drag.forward ? drag.x - event.clientX : event.clientX - drag.x) / Math.max(1, now - drag.t)
+      drag.speed = drag.speed * 0.6 + moved * 0.4
+      drag.x = event.clientX
+      drag.t = now
+      drag.turn.set((drag.forward ? -dx : dx) / (drag.width * 0.8))
+      return
+    }
+    const host = overlayRef.current
+    const dy = event.clientY - start.y
+    if (!host || onAddNote || onReact || preferences.pageTurn === "none") return
+    if (Math.abs(dx) < 12 || Math.abs(dx) < Math.abs(dy) * 1.15) return
+    const forward = dx < 0
+    if (forward ? !canNext : !canPrev) return
+    const was = { chapterIndex, pageIndex }
+    const bounds = host.getBoundingClientRect()
+    try {
+      // Keeps the drag when the finger leaves the page.
+      host.setPointerCapture(event.pointerId)
+    } catch {
+      // A pointer the browser no longer has can't be held; the drag still ends on its own.
+    }
+    const turning = startTurn({
+      host,
+      page: pageElement,
+      style: preferences.pageTurn,
+      forward,
+      lead: start.y - bounds.top < bounds.height / 2 ? "top" : "bottom",
+      change: () => flushSync(forward ? stepNext : stepPrev),
+    })
+    dragRef.current = {
+      turn: turning,
+      forward,
+      width: bounds.width,
+      x: event.clientX,
+      t: performance.now(),
+      speed: 0,
+      undo: () => {
+        preferLastPageRef.current = false
+        setChapterIndex(was.chapterIndex)
+        setPageIndex(was.pageIndex)
+      },
+    }
+    turning.set((forward ? -dx : dx) / (bounds.width * 0.8))
+  }
+
+  const letGo = (drag: NonNullable<typeof dragRef.current>, cancelled = false) => {
+    dragRef.current = null
+    // A flick finishes the turn however short; a page let go of turning back falls back.
+    const done = !cancelled && (drag.speed > 0.35 || (drag.speed > -0.15 && drag.turn.progress > 0.3))
+    void drag.turn.finish(done ? 1 : 0).then(() => {
+      if (drag.turn.disposed) return
+      if (!done) flushSync(drag.undo)
+      requestAnimationFrame(() => requestAnimationFrame(() => drag.turn.dispose()))
+    })
+  }
+
   const onPointerUp = (event: PointerEvent<HTMLDivElement>) => {
     const start = pointerRef.current
     pointerRef.current = null
     if (!start || start.id !== event.pointerId) return
+    if (dragRef.current) return letGo(dragRef.current)
     if ((event.target as HTMLElement).closest("[data-reader-chrome]")) return
     // Selecting text to comment on or react to shouldn't turn the page.
     if ((onAddNote || onReact) && chapter?.kind === "chapter") {
@@ -392,7 +481,8 @@ export function EReader(props: EReaderProps) {
     }
     if (event.key === "Escape") {
       event.preventDefault()
-      onClose()
+      if (panel) setPanel(null)
+      else onClose()
       return
     }
     if (event.key === "ArrowRight" || event.key === "PageDown" || event.key === " ") {
@@ -456,10 +546,10 @@ export function EReader(props: EReaderProps) {
     if (sent) setSentReactions((previous) => [...previous, kind])
   }
 
-  const locationLabel =
-    chapter?.kind === "cover"
-      ? "Cover"
-      : `${chapter?.title ?? "Chapter"} · ${pageIndex + 1} of ${pageCount}`
+  // Pages left in the chapter, in the book, or the page of the book: tapped, it says the next of those.
+  const place = readerLocation({ counter: preferences.counter, page: globalPage, pages: totalPages, chapterPage: pageIndex, chapterPages: pageCount })
+  const cycleCounter = () => setPreferences((prev) => ({ ...prev, counter: nextReaderCounter(prev.counter) }))
+  const setPageTurn = (pageTurn: ReaderPreferences["pageTurn"]) => setPreferences((prev) => ({ ...prev, pageTurn }))
 
   return (
     <div
@@ -473,9 +563,11 @@ export function EReader(props: EReaderProps) {
       tabIndex={-1}
       onKeyDown={onKeyDown}
       onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
       onPointerCancel={() => {
         pointerRef.current = null
+        if (dragRef.current) letGo(dragRef.current, true)
       }}
     >
       {displayChapter ? (
@@ -489,6 +581,17 @@ export function EReader(props: EReaderProps) {
       ) : (
         <div className="e-reader-empty">This project has nothing to read yet.</div>
       )}
+
+      <button
+        type="button"
+        data-reader-chrome="true"
+        className="e-reader-folio"
+        hidden={chromeVisible || chapter?.kind === "cover" || !place}
+        onClick={cycleCounter}
+        aria-label={`${place}. Show it another way`}
+      >
+        {place}
+      </button>
 
       <div className="e-reader-progress-line" aria-hidden="true">
         <span style={{ width: `${totalPages > 0 ? ((globalPage + 1) / totalPages) * 100 : 0}%` }} />
@@ -559,16 +662,23 @@ export function EReader(props: EReaderProps) {
         className={cn("e-reader-chrome e-reader-chrome-bottom", chromeVisible && "is-visible")}
       >
         <div className="e-reader-nav-row">
-          <button type="button" className="e-reader-icon-btn" onClick={goPrev} aria-label="Previous page" disabled={chapterIndex === 0 && pageIndex === 0}>
+          <button type="button" className="e-reader-icon-btn" onClick={goPrev} aria-label="Previous page" disabled={!canPrev}>
             <ChevronLeft className="h-5 w-5" />
           </button>
-          <p className="e-reader-location">{locationLabel}</p>
+          {chapter?.kind === "cover" ? (
+            <p className="e-reader-location">Cover</p>
+          ) : (
+            <button type="button" className="e-reader-location" onClick={cycleCounter} title="Show pages left in the chapter, in the book, or the page">
+              {chapter?.title ? <span>{chapter.title}</span> : null}
+              <span>{place}</span>
+            </button>
+          )}
           <button
             type="button"
             className="e-reader-icon-btn"
             onClick={goNext}
             aria-label="Next page"
-            disabled={chapterIndex >= book.chapters.length - 1 && pageIndex >= pageCount - 1}
+            disabled={!canNext}
           >
             <ChevronRight className="h-5 w-5" />
           </button>
@@ -709,6 +819,16 @@ export function EReader(props: EReaderProps) {
             <button type="button" onClick={() => bumpFont(2)} aria-label="Increase font size">
               A+
             </button>
+          </div>
+          <p className="e-reader-option-label" id="e-reader-page-turns">
+            Page turns
+          </p>
+          <div className="e-reader-font-row" role="group" aria-labelledby="e-reader-page-turns">
+            {READER_PAGE_TURNS.map((option) => (
+              <button key={option.id} type="button" className={cn(preferences.pageTurn === option.id && "is-active")} aria-pressed={preferences.pageTurn === option.id} onClick={() => setPageTurn(option.id)}>
+                {option.label}
+              </button>
+            ))}
           </div>
         </div>
       ) : null}

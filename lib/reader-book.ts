@@ -26,12 +26,27 @@ export interface ReaderBook {
   // Shown on the cover. Books built from a writer's own project leave it out.
   author?: string
   chapters: ReaderChapter[]
+  // A book that is all pictures, one a page (a comic, a manga): read a page or two at a time
+  // (components/picture-reader.tsx) rather than as flowing text.
+  layout?: "pictures"
+  // Pages turned right to left, as manga are read.
+  direction?: "rtl"
+  // Where its pictures ("pic:N" in the chapters) are shown from, "{n}" standing for N. Given by the
+  // server with the book (a signed link, app/api/books/[id]/pictures), never kept in it.
+  pictureUrl?: string
 }
+
+// How a page turns: curling over as paper does, sliding across, or not at all.
+export type ReaderPageTurn = "curl" | "slide" | "none"
+// What the reader's place says: pages left in the chapter, pages left in the book, or the page of the book.
+export type ReaderCounter = "chapter" | "book" | "page"
 
 export interface ReaderPreferences {
   theme: ReaderTheme
   font: ReaderFont
   fontSize: number
+  pageTurn: ReaderPageTurn
+  counter: ReaderCounter
 }
 
 export interface ReaderProgress {
@@ -45,6 +60,38 @@ export const DEFAULT_READER_PREFERENCES: ReaderPreferences = {
   theme: "paper",
   font: "serif",
   fontSize: 20,
+  pageTurn: "curl",
+  counter: "chapter",
+}
+
+export const READER_PAGE_TURNS: { id: ReaderPageTurn; label: string }[] = [
+  { id: "curl", label: "Curl" },
+  { id: "slide", label: "Slide" },
+  { id: "none", label: "None" },
+]
+
+// A book without chapters to count (a PDF, a comic) says its page or what's left of it.
+const shownCounter = (counter: ReaderCounter, chapters: boolean): ReaderCounter => (chapters || counter !== "chapter" ? counter : "page")
+
+/** The next thing the place says, tapped in turn. */
+export const nextReaderCounter = (counter: ReaderCounter, chapters = true): ReaderCounter => {
+  const order: ReaderCounter[] = chapters ? ["chapter", "book", "page"] : ["page", "book"]
+  return order[(order.indexOf(shownCounter(counter, chapters)) + 1) % order.length]
+}
+
+const pagesLeft = (count: number, where: string) => (count <= 0 ? `Last page ${where.replace(/^in/, "of")}` : `${count} ${count === 1 ? "page" : "pages"} left ${where}`)
+
+/**
+ * What the reader's place says, in the words of `counter`: pages left in the chapter, pages left in the
+ * book, or the page of the book. Pages count from 0; without `chapterPages` there's no chapter to count.
+ */
+export function readerLocation(input: { counter: ReaderCounter; page: number; pages: number; chapterPage?: number; chapterPages?: number }): string {
+  const { page, pages } = input
+  const counter = shownCounter(input.counter, input.chapterPages !== undefined)
+  if (counter === "chapter" && input.chapterPages !== undefined) return pagesLeft(input.chapterPages - 1 - (input.chapterPage ?? 0), "in this chapter")
+  if (pages <= 0) return ""
+  if (counter === "book") return pagesLeft(pages - 1 - page, "in the book")
+  return `Page ${Math.min(page, pages - 1) + 1} of ${pages}`
 }
 
 const escapeHtml = (value: string): string =>
@@ -57,6 +104,8 @@ const escapeHtml = (value: string): string =>
 
 const READER_ALLOWED_TAGS = [
   "a",
+  // Only a book's own pictures ("pic:N", kept with it on the server); any other address is dropped.
+  "img",
   "blockquote",
   "br",
   "div",
@@ -89,6 +138,7 @@ const READER_ALLOWED_TAGS = [
 ]
 
 const SAFE_URL = /^(?:https?:|mailto:)/i
+const BOOK_PICTURE = /^pic:\d{1,5}$/
 
 const readerSanitizeOptions: sanitizeHtml.IOptions = {
   allowedTags: READER_ALLOWED_TAGS,
@@ -106,6 +156,7 @@ const readerSanitizeOptions: sanitizeHtml.IOptions = {
     h6: ["class", "style"],
     blockquote: ["class"],
     hr: ["class"],
+    img: ["src", "alt", "width", "height"],
   },
   // Only the classes the editor writes. Anything else could borrow the app's own layout classes
   // ("fixed inset-0 z-50") to draw over the reader, for example a fake sign-in box.
@@ -132,7 +183,12 @@ const readerSanitizeOptions: sanitizeHtml.IOptions = {
   },
   allowedSchemesAppliedToAttributes: ["href"],
   allowProtocolRelative: false,
+  exclusiveFilter: (frame) => frame.tag === "img" && !BOOK_PICTURE.test(frame.attribs.src ?? ""),
   transformTags: {
+    img: (tagName, attribs) => {
+      for (const side of ["width", "height"] as const) if (attribs[side] !== undefined && !/^\d{1,5}$/.test(attribs[side])) delete attribs[side]
+      return { tagName, attribs }
+    },
     a: (tagName, attribs) => {
       const href = (attribs.href || "").trim()
       if (href && !SAFE_URL.test(href)) {
@@ -148,6 +204,16 @@ export const sanitizeReaderHtml = (html: string): string => {
 
   return sanitizeHtml(html, readerSanitizeOptions)
 }
+
+// Pictures in a book's file ("zip:<path>", from lib/epub-import.ts): cleaned as the reader's HTML is, those
+// kept for the server to take out of the file and make "pic:N" (cleanReaderBook in lib/server/own-books.ts).
+const ZIP_PICTURE = /^zip:[^\s"'<>]{1,1000}$/
+const importedSanitizeOptions: sanitizeHtml.IOptions = {
+  ...readerSanitizeOptions,
+  exclusiveFilter: (frame) => frame.tag === "img" && !ZIP_PICTURE.test(frame.attribs.src ?? ""),
+}
+
+export const sanitizeImportedHtml = (html: string): string => (html ? sanitizeHtml(html, importedSanitizeOptions) : "")
 
 export const getReaderPreset = (project: QuillProject): CompilePreset => {
   const presets = project.settings.compilePresets || []
@@ -178,11 +244,37 @@ const headingText = (html: string): string | null => {
 export const readerPageHtml = (book: ReaderBook, chapter: ReaderChapter): string => {
   if (chapter.kind === "cover") return buildCoverHtml(book.title, book.author)
   // Cleaned again as it's shown, so books stored before a sanitizer fix read safely too.
-  const html = sanitizeReaderHtml(chapter.html)
+  const html = showPictures(book, sanitizeReaderHtml(chapter.html))
+  // A page that is only a picture (an illustration, a map) is that picture, centred, with no title over it.
+  if (chapter.wordCount === 0 && html.includes("<img")) return `<div class="reader-picture-page">${html}</div>`
   const title = chapter.title.trim()
   if (!title || headingText(html) === title.toLowerCase()) return html
   return `<h1 class="reader-chapter-title">${escapeHtml(title)}</h1>${html}`
 }
+
+/** A book's picture N, from the link the server gave with it; null without one. */
+export const bookPictureUrl = (book: ReaderBook, index: number): string | null => (book.pictureUrl ? book.pictureUrl.replace("{n}", String(index)) : null)
+
+/** The pictures in a chapter's cleaned HTML, in order, with their size when the book knew it. */
+export const chapterPictures = (html: string): { index: number; width: number; height: number; alt: string }[] =>
+  Array.from(html.matchAll(/<img\b[^>]*>/g)).flatMap(([tag]) => {
+    const index = /src="pic:(\d+)"/.exec(tag)?.[1]
+    if (index === undefined) return []
+    const size = (name: string) => Number(new RegExp(`${name}="(\\d+)"`).exec(tag)?.[1] ?? 0)
+    return [{ index: Number(index), width: size("width"), height: size("height"), alt: /alt="([^"]*)"/.exec(tag)?.[1] ?? "" }]
+  })
+
+// Each picture as large as the page allows, its room kept before it arrives (so pages don't move as
+// pictures load): as wide as the column, or as the page is tall times its shape, whichever is less.
+const showPictures = (book: ReaderBook, html: string): string =>
+  html.replace(/<img\b[^>]*>/g, (tag) => {
+    const [picture] = chapterPictures(tag)
+    const url = picture ? bookPictureUrl(book, picture.index) : null
+    if (!picture || !url) return ""
+    const shape = picture.width > 0 && picture.height > 0 ? `${picture.width} / ${picture.height}` : null
+    const style = shape ? ` style="aspect-ratio: ${shape}; width: min(100%, calc((var(--reader-page-height, 100vh) - 1.5em) * ${shape}))"` : ""
+    return `<img class="reader-picture" src="${escapeHtml(url)}" alt="${picture.alt}" loading="lazy" decoding="async"${style}>`
+  })
 
 export const buildReaderBook = (project: QuillProject): ReaderBook => {
   const preset = getReaderPreset(project)
@@ -282,7 +374,12 @@ export const getChapterPageCounts = (
   measured: Record<string, number>,
   fontSize: number,
 ): number[] => {
-  return chapters.map((chapter) => estimateChapterPages(chapter.wordCount, fontSize, measured[chapter.id]))
+  // A picture takes about a page of its own.
+  return chapters.map((chapter) => {
+    const pictures = chapter.html.split("<img").length - 1
+    if (measured[chapter.id] || pictures === 0) return estimateChapterPages(chapter.wordCount, fontSize, measured[chapter.id])
+    return (chapter.wordCount > 0 ? estimateChapterPages(chapter.wordCount, fontSize) : 0) + pictures
+  })
 }
 
 export const toGlobalPage = (counts: number[], chapterIndex: number, pageIndex: number): number => {
@@ -323,19 +420,27 @@ const isReaderFont = (value: unknown): value is ReaderFont => {
   return value === "serif" || value === "sans" || value === "page"
 }
 
+const isPageTurn = (value: unknown): value is ReaderPageTurn => value === "curl" || value === "slide" || value === "none"
+const isCounter = (value: unknown): value is ReaderCounter => value === "chapter" || value === "book" || value === "page"
+
+// Someone who asked their device for less motion starts with pages that don't move.
+const firstPageTurn = (): ReaderPageTurn => (typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "none" : "curl")
+
 export const loadReaderPreferences = (): ReaderPreferences => {
   if (typeof window === "undefined") return DEFAULT_READER_PREFERENCES
 
   try {
     const raw = readLocalStorage(READER_PREFS_STORAGE_KEY)
     // Someone who hasn't chosen yet reads at night when the app is dark (its .dark class).
-    if (!raw) return { ...DEFAULT_READER_PREFERENCES, theme: document.documentElement.classList.contains("dark") ? "night" : DEFAULT_READER_PREFERENCES.theme }
+    if (!raw) return { ...DEFAULT_READER_PREFERENCES, theme: document.documentElement.classList.contains("dark") ? "night" : DEFAULT_READER_PREFERENCES.theme, pageTurn: firstPageTurn() }
     const parsed = JSON.parse(raw) as Record<string, unknown>
     const fontSize = typeof parsed.fontSize === "number" ? parsed.fontSize : Number(parsed.fontSize)
     return {
       theme: isReaderTheme(parsed.theme) ? parsed.theme : DEFAULT_READER_PREFERENCES.theme,
       font: isReaderFont(parsed.font) ? parsed.font : DEFAULT_READER_PREFERENCES.font,
       fontSize: Number.isFinite(fontSize) ? Math.min(32, Math.max(14, Math.round(fontSize))) : DEFAULT_READER_PREFERENCES.fontSize,
+      pageTurn: isPageTurn(parsed.pageTurn) ? parsed.pageTurn : firstPageTurn(),
+      counter: isCounter(parsed.counter) ? parsed.counter : DEFAULT_READER_PREFERENCES.counter,
     }
   } catch {
     return DEFAULT_READER_PREFERENCES

@@ -3,7 +3,7 @@
 // made, put in the circle's environment and the app's FILES_ variables pointed at it; not on Railway, not
 // connected, changes waiting on the canvas, Railway refusing, waiting before trying again, keys 0.1.2 kept and
 // a circle restored into another project), backups copying the bucket's
-// files and getting one back, and the books writers add to read (what a file is, an EPUB's text cleaned, the
+// files and getting one back, and the books writers add to read (what a file is, an EPUB's text and pictures and a comic's pages, the
 // owner's until they share it with the circle, the limits) with an EPUB read the way the browser reads it,
 // and pictures nothing uses swept away.
 // Run with `npm run test:files`.
@@ -12,7 +12,7 @@ import assert from "node:assert/strict"
 import { Window } from "happy-dom"
 import JSZip from "jszip"
 import { createMemoryDb, type CloudDb } from "../lib/cloud/local-db"
-import { readEpub } from "../lib/epub-import"
+import { readCbz, readEpub } from "../lib/epub-import"
 import { READER_COVER_ID } from "../lib/reader-book"
 import { backUpFiles, fileBackupKey, recoverFile, type BackupFileSource } from "../lib/server/backups/files"
 import { S3Client, signRequest, type S3Config, type S3Send } from "../lib/server/backups/s3"
@@ -20,7 +20,7 @@ import { sealJson } from "../lib/server/crypto"
 import { bucketConfig, environmentBucket, fileStorageView, FILE_STORAGE_ID, RESTARTING, RETRY_MS, setUpFileStorage, type SetUpDeps } from "../lib/server/files"
 import type { OutboundOptions, OutboundResponse } from "../lib/server/outbound"
 import { setLibraryEntry } from "../lib/server/library"
-import { addOwnBook, bookFormatOf, cleanReaderBook, deleteOwnBook, listOwnBooks, listSharedBooks, MAX_BOOK_BYTES, MAX_DATABASE_BOOK_BYTES, ownBookFile, titleFromFileName, updateOwnBook } from "../lib/server/own-books"
+import { addOwnBook, bookFormatOf, bookPictureKind, bookPicturesUrl, cleanReaderBook, deleteOwnBook, listOwnBooks, listSharedBooks, MAX_BOOK_BYTES, MAX_DATABASE_BOOK_BYTES, ownBookFile, ownBookPicture, titleFromFileName, updateOwnBook, type OwnBookRecord } from "../lib/server/own-books"
 import { picturesMentioned, sweepUnusedPictures, UNUSED_FOR_MS } from "../lib/server/picture-sweep"
 import { deriveSecret } from "../lib/server/stack"
 
@@ -174,6 +174,42 @@ const ZIP = Buffer.from([0x50, 0x4b, 0x03, 0x04, 0x14, 0x00, 0x00, 0x00])
 
 // A tiny PNG, for a cover.
 const PNG = Buffer.from("89504e470d0a1a0a0000000d4948445200000001000000010806000000", "hex")
+// A PNG 640 by 480, as far as its header says, and the first bytes of a JPEG and a GIF.
+const WIDE_PNG = Buffer.from("89504e470d0a1a0a0000000d4948445200000280000001e00806000000", "hex")
+const JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00])
+const GIF = Buffer.from("GIF89a\x20\x00\x10\x00", "latin1")
+
+/** An EPUB with pictures: one in the words, one alone on its page, one that isn't a picture at all. */
+async function picturedEpub(): Promise<Blob> {
+  const zip = new JSZip()
+  zip.file("mimetype", "application/epub+zip")
+  zip.file("META-INF/container.xml", `<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>`)
+  zip.file(
+    "OEBPS/content.opf",
+    `<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>Atlas</dc:title></metadata><manifest><item id="a" href="a.xhtml" media-type="application/xhtml+xml"/><item id="b" href="b.xhtml" media-type="application/xhtml+xml"/><item id="c" href="c.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="a"/><itemref idref="b"/><itemref idref="c"/></spine></package>`,
+  )
+  const page = (body: string) => `<?xml version="1.0" encoding="UTF-8"?><html xmlns="http://www.w3.org/1999/xhtml" xmlns:xlink="http://www.w3.org/1999/xlink"><head><title>x</title></head><body>${body}</body></html>`
+  zip.file("OEBPS/a.xhtml", page(`<p>The coast, as drawn:</p><img src="art/coast%20map.png" alt="The coast"/><img src="art/evil.png" alt="x"/><img src="art/coast%20map.png"/>`))
+  zip.file("OEBPS/b.xhtml", page(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"><image xlink:href="art/plate.jpg"/></svg>`))
+  zip.file("OEBPS/c.xhtml", page(`<p>The end.</p>`))
+  zip.file("OEBPS/art/coast map.png", WIDE_PNG)
+  zip.file("OEBPS/art/plate.jpg", JPEG)
+  zip.file("OEBPS/art/evil.png", `<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"/>`)
+  return new Blob([await zip.generateAsync({ type: "arraybuffer" })], { type: "application/epub+zip" })
+}
+
+/** A comic: pages named out of order, and what a Mac and dotfiles leave in a zip. */
+async function comicFile(info = true): Promise<Blob> {
+  const zip = new JSZip()
+  zip.file("Vol 1/10.jpg", JPEG)
+  zip.file("Vol 1/2.jpg", JPEG)
+  zip.file("Vol 1/1.png", WIDE_PNG)
+  zip.file("__MACOSX/Vol 1/._1.png", "junk")
+  zip.file("Vol 1/.thumb.jpg", JPEG)
+  zip.file("Vol 1/notes.txt", "not a page")
+  if (info) zip.file("ComicInfo.xml", `<?xml version="1.0"?><ComicInfo><Title>Night Harbour</Title><Writer>Ada Wren</Writer><Manga>YesAndRightToLeft</Manga></ComicInfo>`)
+  return new Blob([await zip.generateAsync({ type: "arraybuffer" })], { type: "application/vnd.comicbook+zip" })
+}
 
 async function epubFile(options: { nav?: boolean; ncx?: boolean; lockChapters?: boolean; fontsOnly?: boolean; cover?: "epub3" | "epub2" } = {}): Promise<Blob> {
   const zip = new JSZip()
@@ -408,8 +444,8 @@ async function main() {
     assert.equal(titleFromFileName(".pdf"), "Untitled")
   })
 
-  await test("an EPUB's text is cleaned again on the server, empty chapters dropped, the cover first", () => {
-    const book = cleanReaderBook(
+  await test("an EPUB's text is cleaned again on the server, empty chapters dropped, the cover first", async () => {
+    const book = await cleanReaderBook(
       {
         title: "  The   Lighthouse ",
         author: "Ada Wren",
@@ -425,8 +461,17 @@ async function main() {
     assert.equal(book.chapters[0].id, READER_COVER_ID)
     assert.deepEqual(book.chapters.slice(1).map((chapter) => [chapter.id, chapter.title, chapter.wordCount]), [["c1", "One", 1], ["c2", "Chapter 2", 3]])
     assert.doesNotMatch(book.chapters[1].html, /script|onclick|onerror|iframe|alert/)
-    assert.throws(() => cleanReaderBook({ chapters: [{ html: "<p> </p>" }] }, "x"), /couldn’t find any text/)
-    assert.throws(() => cleanReaderBook(null, "x"), /didn’t arrive/)
+    await assert.rejects(cleanReaderBook({ chapters: [{ html: "<p> </p>" }] }, "x"), /couldn’t find any text/)
+    await assert.rejects(cleanReaderBook(null, "x"), /didn’t arrive/)
+    await assert.rejects(cleanReaderBook({ chapters: [{ html: `<img src="zip:a.png">` }] }, "x"), /couldn’t find any text/, "a picture nobody kept is no page")
+  })
+
+  await test("a book's pictures are read for what they are: PNG, JPEG, WebP or GIF, never anything else", () => {
+    assert.deepEqual(bookPictureKind(WIDE_PNG), { mime: "image/png", width: 640, height: 480 })
+    assert.deepEqual(bookPictureKind(GIF), { mime: "image/gif", width: 32, height: 16 })
+    assert.equal(bookPictureKind(JPEG)?.mime, "image/jpeg")
+    assert.equal(bookPictureKind(Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"/>`)), null)
+    assert.equal(bookPictureKind(Buffer.from("<html><script>alert(1)</script>")), null)
   })
 
   await test("books are kept for the one who added them, and nobody else can list, open or remove them", async () => {
@@ -505,7 +550,7 @@ async function main() {
   await test("only an EPUB or a PDF, within the size the circle takes", async () => {
     const db = createMemoryDb()
     const deps = { db, userId: "usr_a", hasBucket: false }
-    await assert.rejects(addOwnBook(deps, { file: new Blob(["<html>"]), fileName: "a.epub" }), /Choose an EPUB or a PDF/)
+    await assert.rejects(addOwnBook(deps, { file: new Blob(["<html>"]), fileName: "a.epub" }), /Choose an EPUB, a PDF or a comic/)
     await assert.rejects(addOwnBook(deps, { file: new Blob([]), fileName: "a.pdf" }), /empty/)
     await assert.rejects(addOwnBook(deps, { file: new Blob([PDF, Buffer.alloc(MAX_BOOK_BYTES.database)]), fileName: "a.pdf" }), /bigger than the 15 MB/)
     await assert.rejects(addOwnBook(deps, { file: new Blob([ZIP]), fileName: "a.epub" }), /text didn’t arrive/, "an EPUB comes with its text")
@@ -525,12 +570,16 @@ async function main() {
       const book = await readEpub(await epubFile(), "fallback")
       assert.equal(book.title, "The Lighthouse")
       assert.equal(book.author, "Ada Wren, Sam Holt")
-      assert.deepEqual(book.chapters.map((chapter) => chapter.title), ["Chapter One: Night", "Chapter Two"], "the contents page and a chapter with only a picture are left out")
+      assert.deepEqual(book.chapters.map((chapter) => chapter.title), ["Chapter One: Night", "", "Chapter Two"], "the contents page is left out; a page with only a picture is a page")
       assert.match(book.chapters[0].html, /It was <em>night<\/em>/)
       assert.doesNotMatch(book.chapters[0].html, /two%20words|href="two/, "a link to another chapter leads nowhere here")
       assert.match(book.chapters[0].html, /href="https:\/\/example.com\/"/)
-      const cleaned = cleanReaderBook(book, "fallback")
-      assert.doesNotMatch(cleaned.chapters.map((chapter) => chapter.html).join(""), /script|onclick|<img/)
+      assert.match(book.chapters[0].html, /src="zip:OEBPS%2Fimages%2Fa.png"/, "a picture says where it is in the file")
+      assert.match(book.chapters[1].html, /src="zip:OEBPS%2Fimages%2Fcover.png"/)
+      assert.equal(book.layout, undefined)
+      const cleaned = await cleanReaderBook(book, "fallback")
+      assert.doesNotMatch(cleaned.chapters.map((chapter) => chapter.html).join(""), /script|onclick|<img|zip:/)
+      assert.equal(cleaned.chapters.length, 3, "pictures nobody kept leave the page that was only one out")
     })
 
     await test("an EPUB's cover comes with it, whether EPUB 3 marks it or EPUB 2's metadata names it", async () => {
@@ -544,16 +593,99 @@ async function main() {
 
     await test("an EPUB 2 book's names come from its NCX, and a chapter's own heading names one the contents don't", async () => {
       const book = await readEpub(await epubFile({ nav: false, ncx: true }), "fallback")
-      assert.deepEqual(book.chapters.map((chapter) => chapter.title), ["From the NCX", "Second heading"])
+      assert.deepEqual(book.chapters.map((chapter) => chapter.title), ["From the NCX", "", "Second heading"])
     })
 
     await test("a book locked with DRM says so; fonts tied to their book don't count", async () => {
       await assert.rejects(readEpub(await epubFile({ lockChapters: true }), "x"), /DRM/)
-      assert.equal((await readEpub(await epubFile({ fontsOnly: true }), "x")).chapters.length, 2)
+      assert.equal((await readEpub(await epubFile({ fontsOnly: true }), "x")).chapters.length, 3)
       await assert.rejects(readEpub(new Blob([PDF]), "x"), /couldn’t be opened/)
       const empty = new JSZip()
       empty.file("hello.txt", "hi")
       await assert.rejects(readEpub(new Blob([await empty.generateAsync({ type: "arraybuffer" })]), "x"), /doesn’t look like an EPUB/)
+    })
+
+    await test("an EPUB's pictures are kept with it, each once, read for what they are, and shown where the text has them", async () => {
+      const file = await picturedEpub()
+      const text = await readEpub(file, "x")
+      assert.deepEqual(text.chapters.map((chapter) => /zip:/.test(chapter.html)), [true, true, false], "an SVG's picture is a picture")
+      const db = createMemoryDb()
+      const deps = { db, userId: "usr_a", hasBucket: true }
+      const added = await addOwnBook(deps, { file, fileName: "atlas.epub", text })
+      const record = await db.get<OwnBookRecord>("ownBooks", added.id)
+      assert.equal(record?.pictureIds?.length, 2, "the map once, however often it's shown, and the plate; not what only claims to be a PNG")
+      const kept = await Promise.all((record?.pictureIds ?? []).map((id) => db.get<{ id: string; mime: string; width: number }>("media", id)))
+      assert.deepEqual(kept.map((media) => [media?.id.slice(0, 5), media?.mime, media?.width]), [["file_", "image/png", 640], ["file_", "image/jpeg", 0]], "never img_ ids, which /api/media gives anyone with the link")
+      assert.equal(record?.pictureBytes, WIDE_PNG.length + JPEG.length)
+      const found = await ownBookFile(deps, added.id, "text")
+      assert.equal(found?.pictures, 2)
+      const book = JSON.parse(await found!.blob.text()) as { chapters: { html: string; wordCount: number; title: string }[] }
+      assert.match(book.chapters[1].html, /<img src="pic:0" alt="The coast" width="640" height="480" \/>/)
+      assert.equal(book.chapters[1].html.split("pic:0").length - 1, 2)
+      assert.deepEqual([book.chapters[2].wordCount, book.chapters[2].title, /pic:1/.test(book.chapters[2].html)], [0, "", true], "the plate is a page of its own")
+      assert.doesNotMatch(JSON.stringify(book), /zip:|evil|svg|onload/)
+
+      // Shown from a link signed for the reader and the book, while they may read it, for a day.
+      const secret = deriveSecret("book-pictures-test", "a".repeat(40))
+      const now = Date.parse("2026-12-08T10:30:00Z")
+      const url = await bookPicturesUrl(secret, added.id, "usr_a", now)
+      assert.equal(url, await bookPicturesUrl(secret, added.id, "usr_a", now + 20 * 60_000), "the same within the hour, so the browser keeps what it showed")
+      assert.ok(url.startsWith(`/api/books/${added.id}/pictures/{n}?t=`))
+      const token = new URL(url.replace("{n}", "0"), "http://circle.test").searchParams.get("t")
+      const picture = await ownBookPicture(db, secret, added.id, 0, token, now)
+      assert.equal(picture?.mime, "image/png")
+      assert.deepEqual(Buffer.from(await picture!.blob.arrayBuffer()), WIDE_PNG)
+      assert.ok(picture!.until * 1000 >= now + 24 * 60 * 60_000)
+      assert.equal(await ownBookPicture(db, secret, added.id, 2, token, now), null, "only the pictures it has")
+      assert.equal(await ownBookPicture(db, secret, "book_other", 0, token, now), null, "only for that book")
+      assert.equal(await ownBookPicture(db, secret, added.id, 0, token, now + 26 * 60 * 60_000), null, "not once it runs out")
+      assert.equal(await ownBookPicture(db, "another secret", added.id, 0, token, now), null)
+      assert.equal(await ownBookPicture(db, secret, added.id, 0, `${token}x`, now), null)
+      const theirs = new URL((await bookPicturesUrl(secret, added.id, "usr_b", now)).replace("{n}", "0"), "http://circle.test").searchParams.get("t")
+      assert.equal(await ownBookPicture(db, secret, added.id, 0, theirs, now), null, "not for someone who can't read the book")
+      await updateOwnBook(deps, added.id, { shared: true, rights: true })
+      assert.ok(await ownBookPicture(db, secret, added.id, 0, theirs, now), "once it's shared with the circle, they can")
+
+      assert.ok(await deleteOwnBook(deps, added.id))
+      for (const id of record?.pictureIds ?? []) assert.equal(await db.get("media", id), null, "its pictures go with it")
+      assert.equal(await ownBookPicture(db, secret, added.id, 0, token, now), null)
+    })
+
+    await test("without a bucket, a book's pictures count against the database's room, and nothing of a book that didn't fit stays", async () => {
+      const file = await picturedEpub()
+      const text = await readEpub(file, "x")
+      const db = createMemoryDb()
+      await db.put("ownBooks", { id: "book_big", ownerId: "usr_z", bytes: MAX_DATABASE_BOOK_BYTES - file.size - 30, pictureBytes: 0, createdAt: "2026-12-01T00:00:00.000Z" })
+      await assert.rejects(addOwnBook({ db, userId: "usr_a", hasBucket: false }, { file, fileName: "atlas.epub", text }), /pictures come to more/)
+      assert.deepEqual(await db.find("media", {}), [])
+      assert.equal(await db.count("ownBooks", { ownerId: "usr_a" }), 0)
+    })
+
+    await test("a comic's pages come in the order of their names, with its title, writer and direction from ComicInfo.xml", async () => {
+      const file = await comicFile()
+      const text = await readCbz(file, "fallback")
+      assert.deepEqual([text.title, text.author, text.layout, text.direction], ["Night Harbour", "Ada Wren", "pictures", "rtl"])
+      const order = Array.from(text.chapters[0].html.matchAll(/zip:([^"]+)"/g), (match) => decodeURIComponent(match[1]))
+      assert.deepEqual(order, ["Vol 1/1.png", "Vol 1/2.jpg", "Vol 1/10.jpg"], "2 before 10; not what a Mac or a dotfile leaves, nor anything but pictures")
+      assert.equal(text.cover?.type, "image/png")
+      assert.equal(text.cover?.size, WIDE_PNG.length)
+      const plain = await readCbz(await comicFile(false), "night harbour v1")
+      assert.deepEqual([plain.title, plain.author, plain.direction], ["night harbour v1", "", undefined])
+      const empty = new JSZip()
+      empty.file("notes.txt", "no pages")
+      await assert.rejects(readCbz(new Blob([await empty.generateAsync({ type: "arraybuffer" })]), "x"), /couldn’t find any pages/)
+
+      const db = createMemoryDb()
+      const deps = { db, userId: "usr_a", hasBucket: true }
+      const added = await addOwnBook(deps, { file, fileName: "night.cbz", format: "cbz", text })
+      assert.deepEqual([added.format, added.title, added.words], ["cbz", "Night Harbour", 0])
+      const book = JSON.parse(await (await ownBookFile(deps, added.id, "text"))!.blob.text()) as { layout?: string; direction?: string; chapters: { html: string }[] }
+      assert.deepEqual([book.layout, book.direction], ["pictures", "rtl"])
+      assert.deepEqual(Array.from(book.chapters[1].html.matchAll(/pic:(\d+)/g), (match) => match[1]), ["0", "1", "2"])
+      const record = await db.get<OwnBookRecord>("ownBooks", added.id)
+      assert.equal((await db.get<{ id: string; mime: string }>("media", record!.fileId))?.mime, "application/vnd.comicbook+zip")
+      const asEpub = await addOwnBook(deps, { file, fileName: "night.zip", text: { ...text, layout: "pictures" } })
+      assert.equal(asEpub.format, "epub", "only the browser's word makes a zip a comic")
     })
   } finally {
     await window.happyDOM.close()

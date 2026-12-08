@@ -1,7 +1,8 @@
-// Reads an EPUB in the writer's browser into what Ascrivia's e-reader opens: its title, author and chapters
-// in reading order, each with its name from the book's contents. The server cleans every chapter's HTML
-// again before keeping it (cleanReaderBook in lib/server/own-books.ts), so this only has to find the text.
-// Pictures in the text aren't kept (the reader shows words), but the book's cover is, for the Library.
+// Reads an EPUB or a comic (CBZ) in the writer's browser into what Ascrivia's reader opens: its title, author
+// and chapters in reading order, each with its name from the book's contents. The server cleans every
+// chapter's HTML again before keeping it (cleanReaderBook in lib/server/own-books.ts), so this only has to
+// find the text, and where its pictures are in the file ("zip:<path>"): the server takes those out of the
+// file itself. The book's cover comes too, for the Library.
 
 import JSZip from "jszip"
 import type { OwnBookText } from "./own-books"
@@ -72,31 +73,63 @@ async function contentsTitles(zip: JSZip, opfPath: string, opf: Document, manife
   return titles
 }
 
-/** A chapter's body as HTML, links within the book taken off (they'd lead nowhere in the reader). */
-function chapterHtml(text: string): { html: string; heading: string } {
+/** Where a picture is shown from, for the server to find it in the file. */
+const zipPicture = (path: string) => `zip:${encodeURIComponent(path)}`
+
+/**
+ * A chapter's body as HTML, links within the book taken off (they'd lead nowhere in the reader), and each
+ * picture pointing at where it is in the file: an <img>, or an SVG's <image> (as fixed-layout books and
+ * manga wrap a page's picture) made one.
+ */
+function chapterHtml(text: string, path: string): { html: string; heading: string; words: boolean } {
   let doc = parseXml(text, "application/xhtml+xml")
   if (doc.getElementsByTagName("parsererror").length > 0) doc = parseXml(text, "text/html")
   const body = doc.body ?? named(doc, "body")[0]
-  if (!body) return { html: "", heading: "" }
+  if (!body) return { html: "", heading: "", words: false }
   for (const link of named(body, "a")) {
     if (!/^(https?:|mailto:)/i.test(link.getAttribute("href") ?? "")) link.removeAttribute("href")
   }
+  let pictures = 0
+  const picture = (href: string | null, alt: string): Element | null => {
+    if (!href || /^[a-z][a-z0-9+.-]*:/i.test(href)) return null
+    const img = doc.createElementNS("http://www.w3.org/1999/xhtml", "img")
+    img.setAttribute("src", zipPicture(resolve(path, href)))
+    if (alt) img.setAttribute("alt", alt)
+    pictures += 1
+    return img
+  }
+  for (const image of named(body, "img")) {
+    const img = picture(image.getAttribute("src"), image.getAttribute("alt") ?? "")
+    if (img) image.replaceWith(img)
+    else image.remove()
+  }
+  for (const svg of named(body, "svg")) {
+    const image = named(svg, "image")[0]
+    const img = image ? picture(image.getAttribute("href") ?? image.getAttributeNS("http://www.w3.org/1999/xlink", "href") ?? image.getAttribute("xlink:href"), "") : null
+    if (img) svg.replaceWith(img)
+    else svg.remove()
+  }
   const heading = textOf(named(body, "h1")[0] ?? named(body, "h2")[0] ?? named(body, "h3")[0])
-  // A page with only a picture (a cover, a map) has nothing for the reader to show.
-  return { html: textOf(body) ? body.innerHTML : "", heading }
+  const words = textOf(body) !== ""
+  return { html: words || pictures > 0 ? body.innerHTML : "", heading, words }
 }
 
-/** The book in an EPUB file, or an Error saying why it can't be read. */
-/** The book's cover picture: the one EPUB 3 marks, else the one EPUB 2's metadata names. */
-async function coverOf(zip: JSZip, opfPath: string, opf: Document, manifest: Map<string, { href: string; type: string; properties: string }>): Promise<Blob | null> {
+/** The manifest's cover picture: the one EPUB 3 marks, else the one EPUB 2's metadata names. */
+function coverItem(opf: Document, manifest: Map<string, { href: string; type: string; properties: string }>) {
   const named2 = named(opf, "meta").find((meta) => meta.getAttribute("name") === "cover")?.getAttribute("content") ?? ""
-  const item = [...manifest.values()].find((entry) => entry.properties.split(/\s+/).includes("cover-image")) ?? manifest.get(named2)
+  return [...manifest.values()].find((entry) => entry.properties.split(/\s+/).includes("cover-image")) ?? manifest.get(named2) ?? null
+}
+
+/** The book's cover picture, for the Library. */
+async function coverOf(zip: JSZip, opfPath: string, opf: Document, manifest: Map<string, { href: string; type: string; properties: string }>): Promise<Blob | null> {
+  const item = coverItem(opf, manifest)
   if (!item || !IMAGE.test(item.type)) return null
   const entry = zip.file(resolve(opfPath, item.href))
   const bytes = entry ? await entry.async("uint8array").catch(() => null) : null
   return bytes && bytes.length > 0 && bytes.length <= MAX_COVER_BYTES ? new Blob([bytes as BlobPart], { type: item.type }) : null
 }
 
+/** The book in an EPUB file, or an Error saying why it can't be read. */
 export async function readEpub(file: Blob, fallbackTitle: string): Promise<OwnBookText & { cover: Blob | null }> {
   let zip: JSZip
   try {
@@ -122,6 +155,9 @@ export async function readEpub(file: Blob, fallbackTitle: string): Promise<OwnBo
   const titles = await contentsTitles(zip, opfHref, opf, manifest)
 
   const chapters: OwnBookText["chapters"] = []
+  let pictureOnly = 0
+  const coverPath = coverItem(opf, manifest)
+  let coverPage: OwnBookText["chapters"][number] | null = null
   for (const ref of named(opf, "itemref")) {
     const item = manifest.get(ref.getAttribute("idref") ?? "")
     if (!item || !XHTML.test(item.type) || item.properties.split(/\s+/).includes("nav")) continue
@@ -129,14 +165,63 @@ export async function readEpub(file: Blob, fallbackTitle: string): Promise<OwnBo
     if (locked.has(path)) throw new Error(DRM)
     const text = await read(zip, path)
     if (!text || text.length > MAX_CHAPTER_CHARS) continue
-    const { html, heading } = chapterHtml(text)
-    if (html.trim()) chapters.push({ title: titles.get(path) || heading, html })
+    const { html, heading, words } = chapterHtml(text, path)
+    if (!html.trim()) continue
+    // The cover's own page: the Library and the e-reader show the cover already (a book of pictures shows it first).
+    if (!words && chapters.length === 0 && !coverPage && coverPath && html.includes(encodeURIComponent(resolve(opfHref, coverPath.href)))) {
+      coverPage = { title: titles.get(path) || heading, html }
+      continue
+    }
+    if (!words) pictureOnly += 1
+    chapters.push({ title: titles.get(path) || heading, html })
   }
   if (chapters.length === 0) throw new Error("Ascrivia couldn’t find any text in that EPUB.")
+  const spine = named(opf, "spine")[0]
+  // A book of pages that are each a picture (a manga, a comic, a picture book), or one laid out as fixed pages.
+  const fixed = named(opf, "meta").some((meta) => meta.getAttribute("property") === "rendition:layout" && textOf(meta) === "pre-paginated")
+  const pictures = pictureOnly === chapters.length || (fixed && pictureOnly * 2 > chapters.length)
   return {
     title: textOf(named(opf, "title")[0]) || fallbackTitle,
     author: named(opf, "creator").map(textOf).filter(Boolean).join(", "),
-    chapters,
+    chapters: pictures && coverPage ? [coverPage, ...chapters] : chapters,
+    ...(pictures ? { layout: "pictures" as const } : {}),
+    ...(spine?.getAttribute("page-progression-direction") === "rtl" ? { direction: "rtl" as const } : {}),
     cover: await coverOf(zip, opfHref, opf, manifest),
+  }
+}
+
+// Pictures a comic's pages may be, by name: what's in them is checked on the server.
+const PAGE = /\.(jpe?g|png|webp|gif)$/i
+const naturally = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" })
+
+/**
+ * The pages of a comic (a CBZ: a zip of pictures, in the order of their names, "page 2" before "page 10"),
+ * with its title, writer and reading direction from ComicInfo.xml when it has one, and its first page as the cover.
+ */
+export async function readCbz(file: Blob, fallbackTitle: string): Promise<OwnBookText & { cover: Blob | null }> {
+  let zip: JSZip
+  try {
+    zip = await JSZip.loadAsync(await file.arrayBuffer())
+  } catch {
+    throw new Error("That comic couldn’t be opened. It may be damaged.")
+  }
+  const pages = Object.values(zip.files)
+    .filter((entry) => !entry.dir && PAGE.test(entry.name) && !entry.name.split("/").some((part) => part.startsWith(".") || part === "__MACOSX"))
+    .map((entry) => entry.name)
+    .sort(naturally.compare)
+  if (pages.length === 0) throw new Error("Ascrivia couldn’t find any pages in that comic.")
+  const infoEntry = Object.values(zip.files).find((entry) => /(^|\/)ComicInfo\.xml$/i.test(entry.name))
+  const info = infoEntry ? parseXml(await infoEntry.async("string")) : null
+  const field = (name: string) => (info ? textOf(named(info, name)[0]) : "")
+  const series = [field("Series"), field("Number") && `#${field("Number")}`].filter(Boolean).join(" ")
+  const first = await zip.file(pages[0])?.async("uint8array").catch(() => null)
+  const type = /\.png$/i.test(pages[0]) ? "image/png" : /\.webp$/i.test(pages[0]) ? "image/webp" : /\.gif$/i.test(pages[0]) ? "image/gif" : "image/jpeg"
+  return {
+    title: field("Title") || series || fallbackTitle,
+    author: [field("Writer"), field("Penciller")].filter(Boolean).join(", "),
+    chapters: [{ title: "", html: pages.map((page) => `<img src="${zipPicture(page)}" alt="">`).join("") }],
+    layout: "pictures",
+    ...(/^yes.*right.*left$/i.test(field("Manga").replace(/\s+/g, "")) ? { direction: "rtl" as const } : {}),
+    cover: first && first.length > 0 && first.length <= MAX_COVER_BYTES ? new Blob([first as BlobPart], { type }) : null,
   }
 }

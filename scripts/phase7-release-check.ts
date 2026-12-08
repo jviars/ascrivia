@@ -989,7 +989,7 @@ const runMobileLayoutTests = async (): Promise<SectionSummary> => {
 
 const runEReaderTests = async (): Promise<SectionSummary> => {
   const results: TestResult[] = []
-  const { buildReaderBook, sanitizeReaderHtml, getReaderPreset, getChapterPageCounts, toGlobalPage, fromGlobalPage, READER_COVER_ID } =
+  const { buildReaderBook, sanitizeReaderHtml, sanitizeImportedHtml, readerPageHtml, readerLocation, nextReaderCounter, getReaderPreset, getChapterPageCounts, toGlobalPage, fromGlobalPage, READER_COVER_ID } =
     await import("../lib/reader-book")
 
   results.push(
@@ -1038,6 +1038,34 @@ const runEReaderTests = async (): Promise<SectionSummary> => {
         20,
       )
       assert.deepEqual(mapped, [1, 5])
+    }),
+  )
+
+  results.push(
+    await runTest("a book shows only its own pictures, from the link the server gave, and the place says what's left", () => {
+      // Only "pic:N" survives: never an address of the book's choosing, and sizes only as numbers.
+      const cleaned = sanitizeReaderHtml(`<img src="pic:3" alt="A map" width="640" height="x" onerror="steal()"><img src="https://evil.example/x.png"><img src="zip:OEBPS/a.png"><img src="javascript:alert(1)">`)
+      assert.equal(cleaned, `<img src="pic:3" alt="A map" width="640" />`)
+      // What the browser sends: a picture's place in the file, for the server to take out.
+      assert.equal(sanitizeImportedHtml(`<img src="zip:OEBPS%2Fa.png" onload="x()"><img src="pic:1"><img src="https://evil.example/y.png">`), `<img src="zip:OEBPS%2Fa.png" />`)
+      const book = { title: "Atlas", chapters: [], pictureUrl: "/api/books/book_1/pictures/{n}?t=signed" }
+      const page = readerPageHtml(book, { id: "c1", title: "Map", html: `<p><img src="pic:3" alt="A map" width="640" height="480"></p>`, wordCount: 0, kind: "chapter" })
+      assert.match(page, /^<div class="reader-picture-page">/, "a page that's only a picture is that picture, without a title over it")
+      assert.match(page, /src="\/api\/books\/book_1\/pictures\/3\?t=signed"/)
+      assert.match(page, /aspect-ratio: 640 \/ 480/, "its room is kept before it arrives")
+      const words = readerPageHtml({ title: "Atlas", chapters: [] }, { id: "c2", title: "Two", html: `<p>Hello <img src="pic:0"></p>`, wordCount: 1, kind: "chapter" })
+      assert.equal(words.includes("<img"), false, "without a link to show them from, pictures are left out")
+      assert.equal(getChapterPageCounts([{ id: "c1", title: "Map", html: `<img src="pic:0"><img src="pic:1">`, wordCount: 0, kind: "chapter" }], {}, 20)[0], 2, "a picture is about a page")
+
+      assert.equal(readerLocation({ counter: "chapter", page: 10, pages: 300, chapterPage: 2, chapterPages: 14 }), "11 pages left in this chapter")
+      assert.equal(readerLocation({ counter: "chapter", page: 10, pages: 300, chapterPage: 12, chapterPages: 14 }), "1 page left in this chapter")
+      assert.equal(readerLocation({ counter: "chapter", page: 10, pages: 300, chapterPage: 13, chapterPages: 14 }), "Last page of this chapter")
+      assert.equal(readerLocation({ counter: "book", page: 10, pages: 300 }), "289 pages left in the book")
+      assert.equal(readerLocation({ counter: "book", page: 299, pages: 300 }), "Last page of the book")
+      assert.equal(readerLocation({ counter: "page", page: 10, pages: 300 }), "Page 11 of 300")
+      assert.equal(readerLocation({ counter: "chapter", page: 4, pages: 40 }), "Page 5 of 40", "a PDF or a comic has no chapter to count")
+      assert.deepEqual(["chapter", "book", "page"].map((counter) => nextReaderCounter(counter as "chapter")), ["book", "page", "chapter"])
+      assert.deepEqual(["chapter", "page", "book"].map((counter) => nextReaderCounter(counter as "chapter", false)), ["book", "book", "page"])
     }),
   )
 

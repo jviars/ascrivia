@@ -1,7 +1,7 @@
 "use client"
 
 // The Library: every book a reader can read here, in one place. That's what the circle has published,
-// the EPUBs and PDFs they added (and the ones others shared with the circle), and the books by people
+// the EPUBs, PDFs and comics they added (and the ones others shared with the circle), and the books by people
 // they follow.
 // - The tabs show the ones they're reading, want to read or have finished.
 // - The filters narrow it by where a book is from, its format, its genre or a shelf of their own.
@@ -22,6 +22,7 @@ import { BookSheet } from "@/components/library/book-sheet"
 import { LibraryCover } from "@/components/library/library-cover"
 import { useLibraryPlace } from "@/components/library/use-library-place"
 import { PdfReader } from "@/components/pdf-reader"
+import { PictureReader } from "@/components/picture-reader"
 import {
   AlertDialog,
   AlertDialogAction,
@@ -41,7 +42,7 @@ import { formatBytes } from "@/components/usage/format"
 import { useCloudQuery } from "@/hooks/use-cloud-query"
 import { getCommunity } from "@/lib/cloud/client"
 import { formatRelativeTime } from "@/lib/community/text"
-import { readEpub } from "@/lib/epub-import"
+import { readCbz, readEpub } from "@/lib/epub-import"
 import { addShelf, deleteShelf, getLibrary, renameShelf, SHELF_NAME_MAX, type LibraryEntryView, type ShelfView } from "@/lib/library"
 import {
   continueReading,
@@ -62,7 +63,7 @@ import {
   type LibraryTab,
 } from "@/lib/library-view"
 import { notifyFailure, notifySuccess } from "@/lib/notify"
-import { addOwnBook, listOwnBooks, OWN_BOOK_ACCEPT, ownBookFile, ownBookText, updateOwnBook, type OwnBookView } from "@/lib/own-books"
+import { addOwnBook, listOwnBooks, OWN_BOOK_ACCEPT, ownBookFile, ownBookKind, ownBookText, updateOwnBook, type OwnBookView } from "@/lib/own-books"
 import { pdfDetails } from "@/lib/pdf-view"
 import type { ReaderBook } from "@/lib/reader-book"
 import { cn } from "@/lib/utils"
@@ -171,16 +172,16 @@ function LibraryShelves() {
     )
 
   const add = async (file: File) => {
-    const kind = /\.pdf$/i.test(file.name) || file.type === "application/pdf" ? "pdf" : /\.epub$/i.test(file.name) || file.type === "application/epub+zip" ? "epub" : null
-    if (!kind) return notifyFailure(null, "Choose an EPUB or a PDF.")
+    const kind = ownBookKind(file)
+    if (!kind) return notifyFailure(null, "Choose an EPUB, a PDF or a comic (CBZ).")
     const maxBytes = uploads?.maxBytes ?? 0
     if (maxBytes > 0 && file.size > maxBytes) return notifyFailure(null, `${file.name} is ${formatBytes(file.size)}. This circle takes books up to ${formatBytes(maxBytes)}.`)
     setAdding({ name: file.name, size: file.size, step: "reading", sent: 0 })
     try {
       let made: Parameters<typeof addOwnBook>[1]
       let cover: Blob | null = null
-      if (kind === "epub") {
-        const { cover: found, ...text } = await readEpub(file, nameOf(file))
+      if (kind !== "pdf") {
+        const { cover: found, ...text } = await (kind === "cbz" ? readCbz : readEpub)(file, nameOf(file))
         cover = found
         made = { text }
       } else {
@@ -195,7 +196,7 @@ function LibraryShelves() {
         setAdding((current) => (current && Math.floor(sent * 100) !== Math.floor(current.sent * 100) ? { ...current, sent, step: sent >= 1 ? "saving" : "sending" } : current)),
       )
       setAdding((current) => current && { ...current, step: "saving" })
-      // The EPUB's own cover, if it has one; the book is there either way.
+      // The EPUB's own cover, or a comic's first page, if it has one; the book is there either way.
       if (cover) {
         const coverId = await uploadImage(new File([cover], "cover", { type: cover.type }), "cover").catch(() => null)
         if (coverId) book = await updateOwnBook(book.id, { coverId }).catch(() => book)
@@ -260,7 +261,7 @@ function LibraryShelves() {
     <div>
       <PageHeader
         title="Library"
-        description="Every book you can read here, in one place: what the circle has published and your own EPUBs and PDFs."
+        description="Every book you can read here, in one place: what the circle has published and your own EPUBs, PDFs and comics."
         actions={
           <Button disabled={adding !== null || uploads === null} onClick={() => input.current?.click()}>
             <Upload />
@@ -494,7 +495,8 @@ function LibraryShelves() {
         </AlertDialogContent>
       </AlertDialog>
 
-      {open?.book ? <EReader book={open.book} progressKey={open.item.key} library={place} onClose={closeReader} /> : null}
+      {open?.book?.layout === "pictures" ? <PictureReader book={open.book} progressKey={open.item.key} library={place} onClose={closeReader} /> : null}
+      {open?.book && open.book.layout !== "pictures" ? <EReader book={open.book} progressKey={open.item.key} library={place} onClose={closeReader} /> : null}
       {open && !open.book ? <PdfReader title={open.item.title} load={loadPdf} progressKey={open.item.key} library={place} onClose={closeReader} /> : null}
     </div>
   )

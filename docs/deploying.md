@@ -429,7 +429,7 @@ just email you. Usage links to the page where you set either.
 
 ## Images and books
 
-The pictures writers add (avatars, banners, covers, moodboards) and the EPUBs and PDFs they add to read in
+The pictures writers add (avatars, banners, covers, moodboards) and the EPUBs, PDFs and comics they add to read in
 the **Library** are kept in a **Railway bucket** of the circle's own, named `files`, in the circle's
 project. The database keeps a note of each one and the bucket keeps the bytes, so they don't fill the
 database's disk (0.5 GB on Railway's Free plan). The bucket is private: files only leave it through the

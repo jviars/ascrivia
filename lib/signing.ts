@@ -57,6 +57,8 @@ export const SIGNING_LABELS = {
   // A link to choose a new password (lib/server/auth-users.ts), checked by the sign-in gateway
   // (server/sign-in-guard.ts) before the sign-in service sees its token.
   resetLink: "ascrivia-reset-link-v1",
+  // The link a reader's browser shows a book's pictures from (lib/server/own-books.ts).
+  bookPictures: "ascrivia-book-pictures-v1",
 } as const
 
 type SigningLabel = (typeof SIGNING_LABELS)[keyof typeof SIGNING_LABELS]

@@ -1,5 +1,5 @@
 // The books writers upload to read: GET lists the signed-in writer's own and the ones others shared with the
-// circle, POST adds one of theirs (an EPUB with the text their browser made from it, or a PDF)
+// circle, POST adds one of theirs (an EPUB or a comic with the text their browser made from it, or a PDF)
 // (lib/server/own-books.ts).
 
 import { CommunityError } from "@/lib/community/api"
@@ -50,7 +50,7 @@ export async function POST(request: Request) {
     }
     if (!form) return tooBig()
     const file = form.get("file")
-    if (!(file instanceof Blob)) return refuse(400, "Choose an EPUB or a PDF.")
+    if (!(file instanceof Blob)) return refuse(400, "Choose an EPUB, a PDF or a comic (CBZ).")
     const textPart = form.get("text")
     let text: unknown
     if (textPart instanceof Blob) {
@@ -63,7 +63,7 @@ export async function POST(request: Request) {
     }
     const book = await addOwnBook(
       { db: getServerDb(), userId: who.userId, hasBucket: limit === MAX_BOOK_BYTES.bucket },
-      { file, fileName: file instanceof File ? file.name : "", text, title: form.get("title"), author: form.get("author") },
+      { file, fileName: file instanceof File ? file.name : "", format: form.get("format"), text, title: form.get("title"), author: form.get("author") },
     )
     return reply({ book })
   } catch (error) {

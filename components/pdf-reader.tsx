@@ -2,16 +2,19 @@
 
 // A PDF from the Library, a page at a time as it was printed, in the e-reader's frame (its colors and
 // controls). The page it's on stays on their device and, given `library`, on the server, as the
-// e-reader's place does.
+// e-reader's place does. Its pages turn as the e-reader's do (components/reader/page-turn.ts), once the
+// next is drawn.
 
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react"
+import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react"
+import { flushSync } from "react-dom"
 import { ChevronLeft, ChevronRight, FileText, Moon, X } from "lucide-react"
 import type { PDFDocumentProxy, RenderTask } from "pdfjs-dist"
 import { readLocalStorage } from "@/lib/brand"
 import { openPdf } from "@/lib/pdf-view"
-import { loadReaderPreferences, saveReaderPreferences, toggledReaderTheme, type ReaderTheme } from "@/lib/reader-book"
+import { loadReaderPreferences, nextReaderCounter, readerLocation, saveReaderPreferences, toggledReaderTheme, type ReaderPreferences, type ReaderTheme } from "@/lib/reader-book"
 import { cn } from "@/lib/utils"
 import { remotePlace, type LibraryPlace } from "@/components/library/use-library-place"
+import { turnPage } from "@/components/reader/page-turn"
 
 const pageKey = (progressKey: string) => `ascrivia:pdf-page:${progressKey}`
 
@@ -31,6 +34,33 @@ const savedPage = (progressKey: string): { page: number; at: string | null } => 
     // Nothing kept yet.
   }
   return { page: 1, at: null }
+}
+
+/** Draws a page of the PDF into a canvas, as large as fits `size` and sharp on high-density screens. */
+function drawPage(doc: PDFDocumentProxy, page: number, size: { width: number; height: number }, canvas: HTMLCanvasElement): { done: Promise<boolean>; cancel: () => void } {
+  let task: RenderTask | null = null
+  let cancelled = false
+  const done = doc.getPage(page).then(async (pdfPage) => {
+    if (cancelled) return false
+    const natural = pdfPage.getViewport({ scale: 1 })
+    const scale = Math.min(size.width / natural.width, size.height / natural.height)
+    const ratio = window.devicePixelRatio || 1
+    const viewport = pdfPage.getViewport({ scale: scale * ratio })
+    canvas.width = Math.floor(viewport.width)
+    canvas.height = Math.floor(viewport.height)
+    canvas.style.width = `${Math.floor(viewport.width / ratio)}px`
+    canvas.style.height = `${Math.floor(viewport.height / ratio)}px`
+    task = pdfPage.render({ canvas, viewport })
+    await task.promise
+    return !cancelled
+  })
+  return {
+    done: done.catch(() => false),
+    cancel: () => {
+      cancelled = true
+      task?.cancel()
+    },
+  }
 }
 
 export function PdfReader({
@@ -57,7 +87,14 @@ export function PdfReader({
   const libraryRef = useRef(library)
   libraryRef.current = library
   const [size, setSize] = useState({ width: 0, height: 0 })
-  const [theme, setTheme] = useState(() => loadReaderPreferences().theme)
+  const [preferences, setPreferences] = useState<ReaderPreferences>(() => loadReaderPreferences())
+  const [chrome, setChrome] = useState(true)
+  const theme = preferences.theme
+  const setTheme = (next: ReaderTheme) => setPreferences((current) => ({ ...current, theme: next }))
+  // Which page the canvas shows, at which size: a turned page is drawn before it turns, not again after.
+  const drawnRef = useRef<string | null>(null)
+  const busyRef = useRef(false)
+  const pointerRef = useRef<{ id: number; x: number; y: number; t: number } | null>(null)
   // The light page to go back to from night; at night the pages are shown dark too.
   const lastLight = useRef<ReaderTheme>(theme === "night" ? "paper" : theme)
   const night = theme === "night"
@@ -137,37 +174,83 @@ export function PdfReader({
   }, [page, pages, progressKey])
 
   // The page, as large as fits, drawn sharp on high-density screens.
+  const drawnAs = (at: number) => `${at}:${size.width}x${size.height}`
   useEffect(() => {
     const canvas = canvasRef.current
     if (!doc || !canvas || size.width === 0 || size.height === 0) return
-    let task: RenderTask | null = null
-    let cancelled = false
-    void doc.getPage(page).then((pdfPage) => {
-      if (cancelled) return
-      const natural = pdfPage.getViewport({ scale: 1 })
-      const scale = Math.min(size.width / natural.width, size.height / natural.height)
-      const ratio = window.devicePixelRatio || 1
-      const viewport = pdfPage.getViewport({ scale: scale * ratio })
-      canvas.width = Math.floor(viewport.width)
-      canvas.height = Math.floor(viewport.height)
-      canvas.style.width = `${Math.floor(viewport.width / ratio)}px`
-      canvas.style.height = `${Math.floor(viewport.height / ratio)}px`
-      task = pdfPage.render({ canvas, viewport })
-      task.promise.catch(() => undefined)
+    const key = `${page}:${size.width}x${size.height}`
+    if (drawnRef.current === key) return
+    drawnRef.current = null
+    const job = drawPage(doc, page, size, canvas)
+    void job.done.then((drawn) => {
+      if (drawn) drawnRef.current = key
     })
-    return () => {
-      cancelled = true
-      task?.cancel()
-    }
+    return () => job.cancel()
   }, [doc, page, size])
 
-  const go = useCallback(
-    (delta: number) => {
-      touchedRef.current = true
-      setPage((current) => Math.min(Math.max(1, current + delta), Math.max(1, pages)))
-    },
-    [pages],
-  )
+  // A page turned as the reader chose (curling, sliding, or not at all): the next page is drawn first,
+  // out of sight, so what it turns to is there.
+  const go = async (delta: number) => {
+    const target = Math.min(Math.max(1, page + delta), Math.max(1, pages))
+    if (target === page || busyRef.current) return
+    touchedRef.current = true
+    const host = overlayRef.current
+    if (preferences.pageTurn === "none" || !host || !doc || size.width === 0) return setPage(target)
+    busyRef.current = true
+    const ahead = document.createElement("canvas")
+    const job = drawPage(doc, target, size, ahead)
+    const drawn = await Promise.race([job.done, new Promise<boolean>((resolve) => window.setTimeout(() => resolve(false), 1500))])
+    busyRef.current = false
+    if (!drawn) {
+      job.cancel()
+      return setPage(target)
+    }
+    void turnPage({
+      host,
+      // The page itself turns, not the room around it.
+      page: () => canvasRef.current,
+      style: preferences.pageTurn,
+      forward: delta > 0,
+      change: () => {
+        drawnRef.current = drawnAs(target)
+        flushSync(() => setPage(target))
+        const canvas = canvasRef.current
+        if (!canvas) return
+        canvas.width = ahead.width
+        canvas.height = ahead.height
+        canvas.style.width = ahead.style.width
+        canvas.style.height = ahead.style.height
+        canvas.getContext("2d")?.drawImage(ahead, 0, 0)
+      },
+    })
+  }
+
+  // As in the e-reader: a swipe or a tap at either side turns the page, a tap in the middle shows or hides the bars.
+  const onPointerDown = (event: PointerEvent<HTMLDivElement>) => {
+    if ((event.target as HTMLElement).closest("button, input, header, footer")) return
+    pointerRef.current = { id: event.pointerId, x: event.clientX, y: event.clientY, t: Date.now() }
+  }
+  const onPointerUp = (event: PointerEvent<HTMLDivElement>) => {
+    const start = pointerRef.current
+    pointerRef.current = null
+    if (!start || start.id !== event.pointerId) return
+    const dx = event.clientX - start.x
+    const dy = event.clientY - start.y
+    if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(dy) * 1.15) return void go(dx < 0 ? 1 : -1)
+    const bounds = overlayRef.current?.getBoundingClientRect()
+    if (!bounds || Math.abs(dx) > 14 || Math.abs(dy) > 14 || Date.now() - start.t > 450) return
+    const x = (event.clientX - bounds.left) / bounds.width
+    if (x >= 0.28 && x <= 0.72) return setChrome((shown) => !shown)
+    setChrome(false)
+    void go(x < 0.28 ? -1 : 1)
+  }
+
+  const place = readerLocation({ counter: preferences.counter, page: page - 1, pages })
+  const cycleCounter = () => {
+    const counter = nextReaderCounter(preferences.counter, false)
+    setPreferences((current) => ({ ...current, counter }))
+    saveReaderPreferences({ ...loadReaderPreferences(), counter })
+  }
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if ((event.target as HTMLElement).closest("input")) return
@@ -176,10 +259,10 @@ export function PdfReader({
       onClose()
     } else if (event.key === "ArrowRight" || event.key === "PageDown" || event.key === " ") {
       event.preventDefault()
-      go(1)
+      void go(1)
     } else if (event.key === "ArrowLeft" || event.key === "PageUp") {
       event.preventDefault()
-      go(-1)
+      void go(-1)
     }
   }
 
@@ -192,8 +275,13 @@ export function PdfReader({
       aria-label={`Reading ${title}`}
       tabIndex={-1}
       onKeyDown={onKeyDown}
+      onPointerDown={onPointerDown}
+      onPointerUp={onPointerUp}
+      onPointerCancel={() => {
+        pointerRef.current = null
+      }}
     >
-      <header className="e-reader-chrome e-reader-chrome-top is-visible">
+      <header className={cn("e-reader-chrome e-reader-chrome-top", chrome && "is-visible")}>
         <button type="button" className="e-reader-icon-btn" onClick={onClose} aria-label="Close reader">
           <X className="h-5 w-5" />
         </button>
@@ -216,13 +304,15 @@ export function PdfReader({
         )}
       </div>
 
-      <footer className="e-reader-chrome e-reader-chrome-bottom is-visible">
+      <footer className={cn("e-reader-chrome e-reader-chrome-bottom", chrome && "is-visible")}>
         <div className="e-reader-nav-row">
-          <button type="button" className="e-reader-icon-btn" onClick={() => go(-1)} aria-label="Previous page" disabled={page <= 1}>
+          <button type="button" className="e-reader-icon-btn" onClick={() => void go(-1)} aria-label="Previous page" disabled={page <= 1}>
             <ChevronLeft className="h-5 w-5" />
           </button>
-          <p className="e-reader-location">{pages > 0 ? `Page ${page} of ${pages}` : ""}</p>
-          <button type="button" className="e-reader-icon-btn" onClick={() => go(1)} aria-label="Next page" disabled={page >= pages}>
+          <button type="button" className="e-reader-location" onClick={cycleCounter} disabled={pages === 0} title="Show the page, or the pages left">
+            <span>{place}</span>
+          </button>
+          <button type="button" className="e-reader-icon-btn" onClick={() => void go(1)} aria-label="Next page" disabled={page >= pages}>
             <ChevronRight className="h-5 w-5" />
           </button>
         </div>
@@ -242,6 +332,10 @@ export function PdfReader({
           />
         </label>
       </footer>
+
+      <button type="button" data-reader-chrome="true" className="e-reader-folio" hidden={chrome || pages === 0} onClick={cycleCounter} aria-label={`${place}. Show it another way`}>
+        {place}
+      </button>
     </div>
   )
 }

@@ -11,7 +11,7 @@ import type { OwnBookView } from "./own-books"
 // Where a book comes from, as the source filter offers it.
 export type LibrarySource = "circle" | "yours"
 // "book" is one Ascrivia's reader opens as text: a published book.
-export type LibraryFormat = "book" | "epub" | "pdf"
+export type LibraryFormat = "book" | "epub" | "pdf" | "cbz"
 
 export interface LibraryItem {
   key: string
@@ -87,7 +87,7 @@ export const LIBRARY_TABS = ["all", "reading", "want", "finished"] as const
 export type LibraryTab = (typeof LIBRARY_TABS)[number]
 export const LIBRARY_SORTS = { added: "Recently added", read: "Recently read", title: "Title", author: "Author" } as const
 export type LibrarySort = keyof typeof LIBRARY_SORTS
-export const LIBRARY_FORMATS = { any: "Any", book: "Read in Ascrivia", epub: "EPUB", pdf: "PDF" } as const
+export const LIBRARY_FORMATS = { any: "Any", book: "Read in Ascrivia", epub: "EPUB", pdf: "PDF", cbz: "Comic (CBZ)" } as const
 export type LibraryFormatFilter = keyof typeof LIBRARY_FORMATS
 
 export interface LibraryFilters {

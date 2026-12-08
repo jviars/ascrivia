@@ -2325,7 +2325,6 @@ button.glass-pill-title:hover {
   line-height: 1.7;
   font-family: "Newsreader", "Iowan Old Style", Palatino, "Palatino Linotype", "Book Antiqua", Georgia, serif;
   will-change: transform;
-  transition: transform 0.28s ease;
 }
 
 .e-reader-flow-page {
@@ -2335,12 +2334,6 @@ button.glass-pill-title:hover {
 .e-reader-flow-sans {
   font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   letter-spacing: -0.01em;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .e-reader-flow {
-    transition: none;
-  }
 }
 
 .e-reader-flow h1,
@@ -2619,13 +2612,220 @@ button.glass-pill-title:hover {
 }
 
 .e-reader-location {
+  display: flex;
   min-width: 0;
   flex: 1;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.05rem;
+  border: 0;
+  border-radius: 0.75rem;
+  background: transparent;
+  padding: 0.2rem 0.4rem;
+  text-align: center;
+  font-size: 0.78rem;
+  color: var(--reader-muted);
+}
+
+.e-reader-location > span {
+  max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  text-align: center;
-  font-size: 0.78rem;
+}
+
+.e-reader-location > span:first-child:not(:only-child) {
+  font-size: 0.72rem;
+  opacity: 0.8;
+}
+
+button.e-reader-location:hover {
+  background: var(--reader-line);
+}
+
+/* What the place says while the bars are hidden, quietly under the page: tap it to say it another way. */
+.e-reader-folio {
+  position: absolute;
+  bottom: max(1.1rem, calc(env(safe-area-inset-bottom) + 0.6rem));
+  left: 50%;
+  z-index: 2;
+  max-width: calc(100% - 4rem);
+  overflow: hidden;
+  transform: translateX(-50%);
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  padding: 0.3rem 0.75rem;
+  font-size: 0.72rem;
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--reader-muted);
+  transition: opacity 0.2s ease;
+}
+
+.e-reader-folio[hidden] {
+  display: none;
+}
+
+/* A page turning (components/reader/page-turn.ts): copies of the pages, drawn over the reader under its bars. */
+.reader-turn {
+  position: absolute;
+  z-index: 1;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.reader-turn-page {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background: var(--reader-bg);
+  transform-origin: 0 0;
+  will-change: transform, clip-path;
+}
+
+.reader-turn-inner {
+  position: absolute;
+  inset: 0;
+}
+
+/* The back of a sheet: paper, with its words faint and backwards through it. */
+.reader-turn-back .reader-turn-inner {
+  opacity: 0.1;
+}
+
+/* A comic's pages are white paper whatever the room around them, so the back of one is too. */
+.picture-reader .reader-turn-back {
+  background: #f6f4ef;
+}
+
+.reader-turn-crease,
+.reader-turn-shadow,
+.reader-turn-edge {
+  position: absolute;
+  top: 0;
+  transform-origin: 0 0;
+  pointer-events: none;
+}
+
+/* The light on the back of the sheet: dark in the fold, a sheen where it bends, shading to its edge. */
+.reader-turn-crease {
+  background: linear-gradient(
+    to right,
+    rgb(0 0 0 / 0.18) 0,
+    rgb(0 0 0 / 0) 12px,
+    rgb(255 255 255 / 0.22) 7%,
+    rgb(255 255 255 / 0) 24%,
+    rgb(0 0 0 / 0.03) 45%,
+    rgb(0 0 0 / 0.12) 100%
+  );
+}
+
+.reader-turn-shadow {
+  background: linear-gradient(to right, rgb(0 0 0 / 0.3), rgb(0 0 0 / 0.1) 35%, rgb(0 0 0 / 0));
+}
+
+.reader-turn-edge {
+  background: linear-gradient(to left, rgb(0 0 0 / 0.2), rgb(0 0 0 / 0));
+}
+
+.e-reader-night .reader-turn-shadow {
+  background: linear-gradient(to right, rgb(0 0 0 / 0.6), rgb(0 0 0 / 0.2) 35%, rgb(0 0 0 / 0));
+}
+
+.e-reader-night .reader-turn-crease {
+  background: linear-gradient(
+    to right,
+    rgb(0 0 0 / 0.35) 0,
+    rgb(0 0 0 / 0) 12px,
+    rgb(255 255 255 / 0.07) 7%,
+    rgb(255 255 255 / 0) 24%,
+    rgb(0 0 0 / 0.08) 45%,
+    rgb(0 0 0 / 0.3) 100%
+  );
+}
+
+.reader-turn-sliding {
+  box-shadow: 0 0 24px rgb(0 0 0 / 0.12);
+}
+
+/* A book's pictures, as large as the page allows (lib/reader-book.ts keeps their shape). */
+.e-reader-flow .reader-picture {
+  display: block;
+  max-width: 100%;
+  max-height: calc(var(--reader-page-height, 100vh) - 1.5em);
+  height: auto;
+  margin: 0.5em auto 1em;
+  object-fit: contain;
+  break-inside: avoid;
+}
+
+.e-reader-flow .reader-picture-page {
+  display: flex;
+  min-height: var(--reader-page-height, 100%);
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  break-after: column;
+}
+
+.e-reader-flow .reader-picture-page .reader-picture {
+  max-height: var(--reader-page-height, 100vh);
+  margin: 0 auto;
+}
+
+.e-reader-flow .reader-picture-page > :not(.reader-picture) {
+  margin: 0;
+}
+
+/* A comic or a manga (components/picture-reader.tsx): its pages as large as the screen allows, two side by
+   side on a wide screen, meeting at the spine. The pages' box is exactly the pages, so a turn turns them. */
+.picture-reader-stage {
+  position: absolute;
+  inset: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0.6rem 0.5rem 1.4rem;
+}
+
+.picture-reader-book {
+  display: flex;
+  flex: none;
+}
+
+.picture-reader-half {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  flex: 1 1 0;
+}
+
+.picture-reader-half img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+
+.picture-reader-half.is-left img {
+  object-position: right center;
+}
+
+.picture-reader-half.is-right img {
+  object-position: left center;
+}
+
+.e-reader-theme-row.picture-reader-direction {
+  grid-template-columns: repeat(2, 1fr);
+}
+
+.e-reader-option-label {
+  margin: 0.25rem 0 0.45rem;
+  font-size: 0.72rem;
   color: var(--reader-muted);
 }
 
