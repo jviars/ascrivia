@@ -240,8 +240,8 @@ note across the top of every page.
 **The shelf.** Publish a finished book or chapter to the circle's Library as a whole book, an
 excerpt or unlisted, with hearts, notes and follows. Following a book brings its new chapters from
 Lucy. The Library also holds the EPUBs, PDFs and comics (CBZ) each reader adds, kept to themselves or shared with
-the circle, and reads them with a dark mode for night, page turns that curl or slide, and pictures in place. Search, filter and sort it all in one place, put books on
-shelves of your own, and pick up where you left off on any device.
+the circle, and reads them with a dark mode for night, page turns that curl or slide, and pictures in place. Search, filter and sort it all in one place, see a series as one stack, put books on
+shelves of your own, pick up where you left off on any device, and export the lot (a spreadsheet and your files).
 
 **Keep going.** Word goals, challenges the circle runs together, a submissions tracker, a
 year in writing, and keepsakes for showing up. Lucy brings them, and the news, to the writer.

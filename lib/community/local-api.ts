@@ -9,6 +9,7 @@
 import { createId, QUERY_LIMIT, type CloudDb, type CloudWhere } from "../cloud/local-db"
 import { loadProject } from "../cloud/project-storage"
 import type { ProjectRecord } from "../cloud/projects"
+import type { Series } from "../cloud/series"
 import { coWrittenProjects, loadProjectListing, sharesGrantedTo, writeAccess, writesIn } from "../collab/access"
 import { summarizeWritingRecord } from "../writing-record"
 import { EMPTY_STATS, evaluateBadges, getBadge, type WriterStats } from "./badges"
@@ -1053,8 +1054,13 @@ export function createLocalCommunityApi(db: CloudDb, getActorId: () => string | 
       const shown = works
         .filter((work) => work.mode !== "unlisted" && !blocked.has(work.ownerId))
         .filter((work) => !wantedGenre || work.genres.some((genre) => genreKey(genre) === wantedGenre))
-      const users = await loadUsers(shown.map((work) => work.ownerId))
-      return shown.sort((left, right) => right.publishedAt.localeCompare(left.publishedAt)).map((work) => summarizeWork(work, users, viewerId))
+      const [users, allSeries] = await Promise.all([loadUsers(shown.map((work) => work.ownerId)), db.getAll<Series>("series")])
+      // A published book in one of its writer's series says which, and where in it, so the Library can bundle them.
+      const inSeries = new Map<string, { series: string; seriesIndex: number }>()
+      for (const series of allSeries) series.projectIds.forEach((projectId, at) => inSeries.set(`${series.ownerId}:${projectId}`, { series: series.name, seriesIndex: at + 1 }))
+      return shown
+        .sort((left, right) => right.publishedAt.localeCompare(left.publishedAt))
+        .map((work) => ({ ...summarizeWork(work, users, viewerId), ...inSeries.get(`${work.ownerId}:${work.projectId}`) }))
     },
 
     async getWork(workId) {

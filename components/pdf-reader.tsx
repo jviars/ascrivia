@@ -7,14 +7,15 @@
 
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react"
 import { flushSync } from "react-dom"
-import { ChevronLeft, ChevronRight, FileText, Moon, X } from "lucide-react"
+import { ChevronLeft, ChevronRight, FileText, Type, X } from "lucide-react"
 import type { PDFDocumentProxy, RenderTask } from "pdfjs-dist"
 import { readLocalStorage } from "@/lib/brand"
 import { openPdf } from "@/lib/pdf-view"
-import { loadReaderPreferences, nextReaderCounter, readerLocation, saveReaderPreferences, toggledReaderTheme, type ReaderPreferences, type ReaderTheme } from "@/lib/reader-book"
+import { loadReaderPreferences, nextReaderCounter, READER_PAGE_TURNS, readerLocation, saveReaderPreferences, type ReaderPreferences } from "@/lib/reader-book"
 import { cn } from "@/lib/utils"
 import { remotePlace, type LibraryPlace } from "@/components/library/use-library-place"
 import { turnPage } from "@/components/reader/page-turn"
+import { ThemeRow } from "@/components/reader/theme-row"
 
 const pageKey = (progressKey: string) => `ascrivia:pdf-page:${progressKey}`
 
@@ -89,21 +90,16 @@ export function PdfReader({
   const [size, setSize] = useState({ width: 0, height: 0 })
   const [preferences, setPreferences] = useState<ReaderPreferences>(() => loadReaderPreferences())
   const [chrome, setChrome] = useState(true)
+  const [panel, setPanel] = useState(false)
   const theme = preferences.theme
-  const setTheme = (next: ReaderTheme) => setPreferences((current) => ({ ...current, theme: next }))
+  const update = (change: Partial<ReaderPreferences>) => {
+    setPreferences((current) => ({ ...current, ...change }))
+    saveReaderPreferences({ ...loadReaderPreferences(), ...change })
+  }
   // Which page the canvas shows, at which size: a turned page is drawn before it turns, not again after.
   const drawnRef = useRef<string | null>(null)
   const busyRef = useRef(false)
   const pointerRef = useRef<{ id: number; x: number; y: number; t: number } | null>(null)
-  // The light page to go back to from night; at night the pages are shown dark too.
-  const lastLight = useRef<ReaderTheme>(theme === "night" ? "paper" : theme)
-  const night = theme === "night"
-  const toggleNight = () => {
-    if (!night) lastLight.current = theme
-    const next = toggledReaderTheme(theme, lastLight.current)
-    setTheme(next)
-    saveReaderPreferences({ ...loadReaderPreferences(), theme: next })
-  }
 
   // The file, opened once.
   useEffect(() => {
@@ -227,7 +223,7 @@ export function PdfReader({
 
   // As in the e-reader: a swipe or a tap at either side turns the page, a tap in the middle shows or hides the bars.
   const onPointerDown = (event: PointerEvent<HTMLDivElement>) => {
-    if ((event.target as HTMLElement).closest("button, input, header, footer")) return
+    if ((event.target as HTMLElement).closest("button, input, header, footer, [data-reader-chrome]")) return
     pointerRef.current = { id: event.pointerId, x: event.clientX, y: event.clientY, t: Date.now() }
   }
   const onPointerUp = (event: PointerEvent<HTMLDivElement>) => {
@@ -239,6 +235,8 @@ export function PdfReader({
     if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(dy) * 1.15) return void go(dx < 0 ? 1 : -1)
     const bounds = overlayRef.current?.getBoundingClientRect()
     if (!bounds || Math.abs(dx) > 14 || Math.abs(dy) > 14 || Date.now() - start.t > 450) return
+    // An open panel just closes, as in the other readers.
+    if (panel) return setPanel(false)
     const x = (event.clientX - bounds.left) / bounds.width
     if (x >= 0.28 && x <= 0.72) return setChrome((shown) => !shown)
     setChrome(false)
@@ -256,7 +254,11 @@ export function PdfReader({
     if ((event.target as HTMLElement).closest("input")) return
     if (event.key === "Escape") {
       event.preventDefault()
-      onClose()
+      // Focus stays in the reader, so a second Escape closes it.
+      if (panel) {
+        setPanel(false)
+        overlayRef.current?.focus()
+      } else onClose()
     } else if (event.key === "ArrowRight" || event.key === "PageDown" || event.key === " ") {
       event.preventDefault()
       void go(1)
@@ -289,8 +291,8 @@ export function PdfReader({
           <FileText className="h-4 w-4 opacity-70" />
           <span>{title}</span>
         </div>
-        <button type="button" className={cn("e-reader-icon-btn", night && "is-active")} onClick={toggleNight} aria-label="Dark mode" aria-pressed={night} title="Dark mode">
-          <Moon className="h-5 w-5" />
+        <button type="button" className={cn("e-reader-icon-btn", panel && "is-active")} onClick={() => setPanel((open) => !open)} aria-label="Reader appearance" aria-expanded={panel}>
+          <Type className="h-5 w-5" />
         </button>
       </header>
 
@@ -332,6 +334,23 @@ export function PdfReader({
           />
         </label>
       </footer>
+
+      {panel && chrome ? (
+        <div data-reader-chrome="true" className="e-reader-panel e-reader-appearance" aria-label="Reader appearance">
+          <h2>Appearance</h2>
+          <ThemeRow theme={theme} onChange={(next) => update({ theme: next })} />
+          <p className="e-reader-option-label" id="pdf-reader-turns">
+            Page turns
+          </p>
+          <div className="e-reader-font-row" role="group" aria-labelledby="pdf-reader-turns">
+            {READER_PAGE_TURNS.map((option) => (
+              <button key={option.id} type="button" className={cn(preferences.pageTurn === option.id && "is-active")} aria-pressed={preferences.pageTurn === option.id} onClick={() => update({ pageTurn: option.id })}>
+                {option.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      ) : null}
 
       <button type="button" data-reader-chrome="true" className="e-reader-folio" hidden={chrome || pages === 0} onClick={cycleCounter} aria-label={`${place}. Show it another way`}>
         {place}

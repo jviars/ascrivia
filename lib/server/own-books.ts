@@ -57,6 +57,8 @@ export interface OwnBookRecord extends CloudRecord {
   createdAt: string
   // Added after the first books: missing means none, not shared, a typeset cover.
   genres?: string[]
+  series?: string | null
+  seriesIndex?: number | null
   coverId?: string | null
   shared?: boolean
   sharedAt?: string | null
@@ -83,6 +85,8 @@ const view = (record: OwnBookRecord, viewerId: string, ownerName: string | null 
   bytes: record.bytes,
   words: record.words,
   genres: record.genres ?? [],
+  series: record.series ?? null,
+  seriesIndex: record.seriesIndex ?? null,
   coverId: record.coverId ?? null,
   shared: record.shared === true,
   sharedAt: record.sharedAt ?? null,
@@ -104,6 +108,12 @@ const words = (html: string) => htmlToPlainText(html).split(/\s+/).filter((word)
 const cleanName = (value: unknown, fallback = ""): string => {
   const text = typeof value === "string" ? value.replace(/\s+/g, " ").trim().slice(0, MAX_NAME) : ""
   return text || fallback
+}
+
+// A book's number in its series: 0 to 9999, to two places ("2.5" is a side story between 2 and 3).
+const cleanSeriesIndex = (value: unknown): number | null => {
+  const number = typeof value === "number" ? value : typeof value === "string" && value.trim() ? Number(value) : Number.NaN
+  return Number.isFinite(number) && number >= 0 && number <= 9999 ? Math.round(number * 100) / 100 : null
 }
 
 /** A book's name from its file's, for a PDF that doesn't say its own: "the-hobbit.pdf" → "the hobbit". */
@@ -224,6 +234,13 @@ function keepPictures(deps: Pick<OwnBooksDeps, "db" | "userId">, file: Blob, at:
   }
 }
 
+// The series an EPUB or a comic said it's in, as the browser read it: kept only when it names one.
+const seriesOf = (text: unknown): Pick<OwnBookRecord, "series" | "seriesIndex"> => {
+  const given = (text && typeof text === "object" ? text : {}) as { series?: unknown; seriesIndex?: unknown }
+  const series = cleanName(given.series)
+  return series ? { series, seriesIndex: cleanSeriesIndex(given.seriesIndex) } : {}
+}
+
 export interface AddBookInput {
   file: Blob
   fileName: string
@@ -280,6 +297,7 @@ export async function addOwnBook(deps: OwnBooksDeps, input: AddBookInput): Promi
       bytes: input.file.size,
       words: book ? book.chapters.reduce((sum, chapter) => sum + chapter.wordCount, 0) : 0,
       createdAt: at,
+      ...seriesOf(input.text),
       ...(pictures.ids.length > 0 ? { pictureIds: pictures.ids, pictureBytes: pictures.bytes() } : {}),
     }
     await db.put("ownBooks", record)
@@ -373,7 +391,7 @@ const cleanGenres = (value: unknown): string[] => {
 }
 
 /**
- * Changes one of their books: its name, author, genres and cover, and whether the circle can read it.
+ * Changes one of their books: its name, author, genres, series and cover, and whether the circle can read it.
  * Sharing needs `rights`: they say they wrote it, it's in the public domain, or they may share it. The
  * circle's owner or a co-owner (`canTakeDown`) can stop sharing anyone's book, and change nothing else.
  */
@@ -394,6 +412,11 @@ export async function updateOwnBook(deps: Pick<OwnBooksDeps, "db" | "userId" | "
   }
   if (input.author !== undefined) next.author = cleanName(input.author)
   if (input.genres !== undefined) next.genres = cleanGenres(input.genres)
+  if (input.series !== undefined) {
+    next.series = cleanName(input.series) || null
+    if (!next.series) next.seriesIndex = null
+  }
+  if (input.seriesIndex !== undefined) next.seriesIndex = next.series ? cleanSeriesIndex(input.seriesIndex) : null
   if (input.coverId !== undefined && input.coverId !== record.coverId) {
     if (input.coverId !== null) {
       const media = typeof input.coverId === "string" && /^img_[a-z0-9]+$/i.test(input.coverId) ? await deps.db.get<MediaRecord>("media", input.coverId) : null

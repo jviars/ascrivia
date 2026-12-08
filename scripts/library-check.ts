@@ -6,7 +6,7 @@
 import assert from "node:assert/strict"
 import { createMemoryDb } from "../lib/cloud/local-db"
 import type { WorkSummary } from "../lib/community/api"
-import { continueReading, filterLibrary, libraryGenres, libraryItems, NO_FILTERS, type LibraryFilters } from "../lib/library-view"
+import { bundleSeries, continueReading, filterLibrary, isBundle, libraryCsv, libraryExportPaths, libraryGenres, libraryItems, NO_FILTERS, type LibraryFilters } from "../lib/library-view"
 import type { OwnBookView } from "../lib/own-books"
 import {
   addShelf,
@@ -214,6 +214,8 @@ async function main() {
       bytes: 1,
       words: 0,
       genres: [],
+      series: null,
+      seriesIndex: null,
       coverId: null,
       shared: false,
       sharedAt: null,
@@ -297,6 +299,63 @@ async function main() {
       ["Bird by Bird", "The Salt Orchard"],
     )
     assert.deepEqual(libraryGenres(items), ["Craft", "Fantasy"])
+
+    // Exported: every book in the list, their own files beside it, and a title never read as a formula.
+    const paths = libraryExportPaths(items)
+    assert.deepEqual([...paths.values()], ["books/Bird by Bird.epub", "books/A Packet.pdf"], "only the books they added")
+    const twice = libraryExportPaths([items[1], { ...items[1], key: "own:again", title: "Bird/by:Bird" }])
+    assert.deepEqual([...twice.values()], ["books/Bird by Bird.epub", "books/Bird by Bird (2).epub"])
+    const csv = libraryCsv([...items, { ...items[3], key: "own:evil", title: '=HYPERLINK("x"), "y"' }], [{ id: "shelf_a", name: "Lamps" }], paths).split("\r\n")
+    assert.equal(csv[0], "Title,Author,Series,Number,Format,From,Status,Progress,Shelves,Added,Last read,File")
+    assert.equal(csv[2], "Bird by Bird,Anne Lamott,,,EPUB,Only you,Reading,10%,Lamps,2026-12-05,2026-12-07,books/Bird by Bird.epub")
+    assert.equal(csv[5], `"'=HYPERLINK(""x""), ""y""",,,,PDF,Shared by Theo,,,,2026-12-07,,`)
+  })
+
+  await test("books of one series are bundled into one, and open to the series in its order", () => {
+    const book = (id: string, series: string | null, seriesIndex: number | null, createdAt: string): OwnBookView => ({
+      id,
+      title: id,
+      author: "Isuna Hasekura",
+      format: "epub",
+      bytes: 1,
+      words: 0,
+      genres: [],
+      series,
+      seriesIndex,
+      coverId: null,
+      shared: false,
+      sharedAt: null,
+      createdAt,
+      mine: true,
+      ownerName: null,
+    })
+    const work = { id: "wrk_2", title: "Lamplight 1", author: { displayName: "Maya" }, genres: [], publishedAt: "2026-12-04T00:00:00.000Z", series: "Lamplight", seriesIndex: 1 } as unknown as WorkSummary
+    const items = libraryItems({
+      works: [work],
+      books: [
+        book("Volume 3", "Spice and Wolf", 3, "2026-12-07T00:00:00.000Z"),
+        book("Alone", null, null, "2026-12-06T00:00:00.000Z"),
+        book("Volume 1", " spice  and wolf ", 1, "2026-12-05T00:00:00.000Z"),
+        book("Volume 2", "Spice and Wolf", 2, "2026-12-01T00:00:00.000Z"),
+        book("Side Story", "Spice and Wolf", null, "2026-12-03T00:00:00.000Z"),
+        book("Volume 2.5", "Spice and Wolf", 2.5, "2026-12-02T00:00:00.000Z"),
+      ],
+      shared: [],
+      entries: [],
+    })
+    const shown = filterLibrary(items, { tab: "all", sort: "added", ...NO_FILTERS })
+    const grid = bundleSeries(shown).map((entry) => (isBundle(entry) ? `${entry.name}: ${entry.books.map((item) => item.title).join(", ")}` : entry.title))
+    assert.deepEqual(
+      grid,
+      ["Spice and Wolf: Volume 1, Volume 2, Volume 2.5, Volume 3, Side Story", "Alone", "Lamplight 1"],
+      "a series where its newest book is, named as most of its books spell it, its books by number and the unnumbered last; one alone in its series stays a book",
+    )
+    assert.deepEqual(
+      filterLibrary(items, { tab: "all", sort: "title", ...NO_FILTERS, series: "spice and wolf" }).map((item) => item.title),
+      ["Volume 1", "Volume 2", "Volume 2.5", "Volume 3", "Side Story"],
+      "an open series is in its own order, whatever the sort",
+    )
+    assert.deepEqual(filterLibrary(items, { tab: "all", sort: "added", ...NO_FILTERS, query: "wolf" }).length, 5, "a series' name finds its books")
   })
 
   const failed = results.filter((result) => result.error)

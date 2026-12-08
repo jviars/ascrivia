@@ -633,6 +633,11 @@ async function main() {
     assert.equal(work.chapters.filter((chapter) => chapter.kind === "chapter").length, 1)
     const library = await maya.community.listLibrary()
     assert.ok(library.some((entry) => entry.id === work.id))
+    assert.equal(library.find((entry) => entry.id === work.id)?.series, undefined, "a book in no series says none")
+    const first = await ada.projects.create("Book One")
+    await ada.projects.saveSeries({ name: "The Shared Books", projectIds: [first.id, record.id] })
+    const listed = (await maya.community.listLibrary()).find((entry) => entry.id === work.id)
+    assert.deepEqual([listed?.series, listed?.seriesIndex], ["The Shared Books", 2], "a published book says its series and its place in it, for the Library to bundle")
 
     const edited = projectWithChapters("Shared Book", [{ title: "Chapter One", html: "<p>Secret revision.</p>" }])
     await ada.projects.save(record.id, edited, { baseRevision: record.revision })

@@ -16,6 +16,9 @@ export interface OwnBookView {
   // An EPUB's; a PDF's aren't counted.
   words: number
   genres: string[]
+  // The series it's in ("Spice and Wolf") and its number there, as the file said or the reader set; the Library bundles a series.
+  series: string | null
+  seriesIndex: number | null
   // An image ("img_…", shown from /api/media), or null for a typeset cover.
   coverId: string | null
   // Whether everyone in the circle can find and read it, and since when.
@@ -34,6 +37,8 @@ export const OWN_BOOK_GENRES_MAX = 6
 export interface OwnBookText {
   title: string
   author: string
+  series?: string
+  seriesIndex?: number
   chapters: { title: string; html: string }[]
   // All pictures, a page or two at a time; pages turned right to left (manga).
   layout?: "pictures"
@@ -59,6 +64,8 @@ export interface OwnBookChange {
   title?: string
   author?: string
   genres?: string[]
+  series?: string | null
+  seriesIndex?: number | null
   coverId?: string | null
   shared?: boolean
   // Sharing asks them to say they may: they wrote it, it's in the public domain, or they have leave.

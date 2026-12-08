@@ -2,7 +2,7 @@
 
 // A Library book's details, from the ⋯ on its card. For any book: whether the reader wants to read it, is
 // reading it or has finished, and which of their shelves it's on. For an upload of their own: its title,
-// author, genres and cover, and who can see it. Sharing it with the circle asks them to say they may. For
+// author, series, genres and cover, and who can see it. Sharing it with the circle asks them to say they may. For
 // someone else's shared upload, the circle's owners can take it off the circle's shelf.
 
 import { useRef, useState, type KeyboardEvent } from "react"
@@ -64,6 +64,8 @@ function SheetBody({ item, shelves, canTakeDown, onClose, onRead, onSaved, onRem
   const [title, setTitle] = useState(upload?.title ?? "")
   const [author, setAuthor] = useState(upload?.author ?? "")
   const [genres, setGenres] = useState<string[]>(upload?.genres ?? [])
+  const [series, setSeries] = useState(upload?.series ?? "")
+  const [seriesIndex, setSeriesIndex] = useState(upload?.seriesIndex?.toString() ?? "")
   const [genreDraft, setGenreDraft] = useState("")
   const [coverId, setCoverId] = useState<string | null>(upload?.coverId ?? null)
   const [shared, setShared] = useState(upload?.shared ?? false)
@@ -126,6 +128,8 @@ function SheetBody({ item, shelves, canTakeDown, onClose, onRead, onSaved, onRem
         if (title.trim() !== upload.title) edit.title = title
         if (author.trim() !== upload.author) edit.author = author
         if (!sameSet(genres, upload.genres)) edit.genres = genres
+        if (series.trim() !== (upload.series ?? "")) edit.series = series.trim() || null
+        if (seriesIndex.trim() !== (upload.seriesIndex?.toString() ?? "")) edit.seriesIndex = seriesIndex.trim() ? Number(seriesIndex) : null
         if (coverId !== upload.coverId) edit.coverId = coverId
         if (shared !== upload.shared) edit.shared = shared
         if (sharing) edit.rights = rights
@@ -218,6 +222,22 @@ function SheetBody({ item, shelves, canTakeDown, onClose, onRead, onSaved, onRem
           <div className="space-y-1.5">
             <Label htmlFor="book-author">Author</Label>
             <Input id="book-author" value={author} maxLength={200} onChange={(event) => setAuthor(event.target.value)} />
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="book-series">Series</Label>
+            <Input id="book-series" value={series} maxLength={200} placeholder="None" onChange={(event) => setSeries(event.target.value)} />
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="book-series-index">Number in the series</Label>
+            <Input
+              id="book-series-index"
+              inputMode="decimal"
+              value={seriesIndex}
+              maxLength={7}
+              placeholder="1"
+              disabled={!series.trim()}
+              onChange={(event) => setSeriesIndex(event.target.value.replace(/[^\d.]/g, ""))}
+            />
           </div>
           <div className="space-y-2 sm:col-span-2">
             <Label htmlFor="book-genre">Genres</Label>

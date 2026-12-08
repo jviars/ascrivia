@@ -9,7 +9,7 @@
 
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react"
 import { flushSync } from "react-dom"
-import { ChevronLeft, ChevronRight, Images, Moon, Settings2, X } from "lucide-react"
+import { ChevronLeft, ChevronRight, Images, Settings2, X } from "lucide-react"
 import { readLocalStorage } from "@/lib/brand"
 import {
   bookPictureUrl,
@@ -20,14 +20,13 @@ import {
   readerLocation,
   sanitizeReaderHtml,
   saveReaderPreferences,
-  toggledReaderTheme,
   type ReaderBook,
   type ReaderPreferences,
-  type ReaderTheme,
 } from "@/lib/reader-book"
 import { cn } from "@/lib/utils"
 import { remotePlace, type LibraryPlace } from "@/components/library/use-library-place"
 import { startTurn, turnPage, type PageTurn } from "@/components/reader/page-turn"
+import { ThemeRow } from "@/components/reader/theme-row"
 
 const placeKey = (progressKey: string) => `ascrivia:picture-page:${progressKey}`
 const directionKey = (progressKey: string) => `ascrivia:picture-direction:${progressKey}`
@@ -109,15 +108,9 @@ export function PictureReader({ book, progressKey, library, onClose }: { book: R
   const first = view[0] ?? at
   const last = view[view.length - 1] ?? first
 
-  const night = preferences.theme === "night"
-  const lastLight = useRef<ReaderTheme>(night ? "paper" : preferences.theme)
   const update = (change: Partial<ReaderPreferences>) => {
     setPreferences((current) => ({ ...current, ...change }))
     saveReaderPreferences({ ...loadReaderPreferences(), ...change })
-  }
-  const toggleNight = () => {
-    if (!night) lastLight.current = preferences.theme
-    update({ theme: toggledReaderTheme(preferences.theme, lastLight.current) })
   }
   const chooseDirection = (next: boolean) => {
     setRtl(next)
@@ -284,8 +277,11 @@ export function PictureReader({ book, progressKey, library, onClose }: { book: R
     if ((event.target as HTMLElement).closest("input")) return
     if (event.key === "Escape") {
       event.preventDefault()
-      if (panel) setPanel(false)
-      else onClose()
+      // Focus stays in the reader, so a second Escape closes it.
+      if (panel) {
+        setPanel(false)
+        overlayRef.current?.focus()
+      } else onClose()
     } else if (event.key === "ArrowLeft") {
       event.preventDefault()
       goLeft()
@@ -378,9 +374,6 @@ export function PictureReader({ book, progressKey, library, onClose }: { book: R
           <span>{book.title}</span>
         </div>
         <div className="e-reader-chrome-actions">
-          <button type="button" className={cn("e-reader-icon-btn", night && "is-active")} onClick={toggleNight} aria-label="Dark mode" aria-pressed={night} title="Dark mode">
-            <Moon className="h-5 w-5" />
-          </button>
           <button type="button" className={cn("e-reader-icon-btn", panel && "is-active")} onClick={() => setPanel((open) => !open)} aria-label="Reading settings" aria-expanded={panel}>
             <Settings2 className="h-5 w-5" />
           </button>
@@ -417,6 +410,7 @@ export function PictureReader({ book, progressKey, library, onClose }: { book: R
       {panel && chrome ? (
         <div data-reader-chrome="true" className="e-reader-panel e-reader-appearance" aria-label="Reading settings">
           <h2>Reading</h2>
+          <ThemeRow theme={preferences.theme} onChange={(theme) => update({ theme })} />
           <p className="e-reader-option-label" id="picture-reader-turns">
             Page turns
           </p>

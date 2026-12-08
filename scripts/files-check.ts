@@ -207,11 +207,20 @@ async function comicFile(info = true): Promise<Blob> {
   zip.file("__MACOSX/Vol 1/._1.png", "junk")
   zip.file("Vol 1/.thumb.jpg", JPEG)
   zip.file("Vol 1/notes.txt", "not a page")
-  if (info) zip.file("ComicInfo.xml", `<?xml version="1.0"?><ComicInfo><Title>Night Harbour</Title><Writer>Ada Wren</Writer><Manga>YesAndRightToLeft</Manga></ComicInfo>`)
+  if (info) zip.file("ComicInfo.xml", `<?xml version="1.0"?><ComicInfo><Title>Night Harbour</Title><Series>Harbour Lights</Series><Number>2</Number><Writer>Ada Wren</Writer><Manga>YesAndRightToLeft</Manga></ComicInfo>`)
   return new Blob([await zip.generateAsync({ type: "arraybuffer" })], { type: "application/vnd.comicbook+zip" })
 }
 
-async function epubFile(options: { nav?: boolean; ncx?: boolean; lockChapters?: boolean; fontsOnly?: boolean; cover?: "epub3" | "epub2" } = {}): Promise<Blob> {
+// How EPUB 3 says a book is in a series (a "set" it's also in comes first, to be passed over), and how calibre does.
+const SERIES_META = {
+  none: "",
+  epub3:
+    '<meta property="belongs-to-collection" id="set">Lighthouse Omnibus</meta><meta refines="#set" property="collection-type">set</meta>' +
+    '<meta property="belongs-to-collection" id="s1">The Keepers</meta><meta refines="#s1" property="collection-type">series</meta><meta refines="#s1" property="group-position">2</meta>',
+  calibre: '<meta name="calibre:series" content="The Keepers"/><meta name="calibre:series_index" content="3.0"/>',
+}
+
+async function epubFile(options: { nav?: boolean; ncx?: boolean; lockChapters?: boolean; fontsOnly?: boolean; cover?: "epub3" | "epub2"; series?: "epub3" | "calibre" } = {}): Promise<Blob> {
   const zip = new JSZip()
   zip.file("mimetype", "application/epub+zip")
   zip.file("META-INF/container.xml", `<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>`)
@@ -226,7 +235,7 @@ async function epubFile(options: { nav?: boolean; ncx?: boolean; lockChapters?: 
   if (options.cover) zip.file("OEBPS/images/front.png", PNG)
   zip.file(
     "OEBPS/content.opf",
-    `<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>The  Lighthouse</dc:title><dc:creator>Ada Wren</dc:creator><dc:creator>Sam Holt</dc:creator>${options.cover === "epub2" ? '<meta name="cover" content="art"/>' : ""}</metadata><manifest>${manifest}</manifest><spine${options.ncx ? ' toc="ncx"' : ""}><itemref idref="nav"/><itemref idref="c1"/><itemref idref="blank"/><itemref idref="c2"/></spine></package>`,
+    `<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>The  Lighthouse</dc:title><dc:creator>Ada Wren</dc:creator><dc:creator>Sam Holt</dc:creator>${options.cover === "epub2" ? '<meta name="cover" content="art"/>' : ""}${SERIES_META[options.series ?? "none"]}</metadata><manifest>${manifest}</manifest><spine${options.ncx ? ' toc="ncx"' : ""}><itemref idref="nav"/><itemref idref="c1"/><itemref idref="blank"/><itemref idref="c2"/></spine></package>`,
   )
   const page = (body: string) => `<?xml version="1.0" encoding="UTF-8"?><html xmlns="http://www.w3.org/1999/xhtml"><head><title>x</title><script>alert(1)</script></head><body>${body}</body></html>`
   zip.file("OEBPS/text/one.xhtml", page(`<h1>One</h1><p onclick="steal()">It was <em>night</em>. <a href="two%20words.xhtml#start">Next</a> <a href="https://example.com/">site</a></p><img src="../images/a.png"/><script>alert(2)</script>`))
@@ -531,6 +540,12 @@ async function main() {
     await assert.rejects(updateOwnBook(mine, book.id, { coverId: "img_bos" }), /cover didn’t arrive/, "not someone else's picture")
     await db.put("media", { id: "img_adas", ownerId: "usr_a", blob: new Blob([PNG], { type: "image/png" }), mime: "image/png", width: 1, height: 1, createdAt: "" })
     assert.equal((await updateOwnBook(mine, book.id, { coverId: "img_adas" }))?.coverId, "img_adas")
+    const inSeries = await updateOwnBook(mine, book.id, { series: "  Light-Keeping ", seriesIndex: 2.5 })
+    assert.deepEqual([inSeries?.series, inSeries?.seriesIndex], ["Light-Keeping", 2.5])
+    assert.equal((await updateOwnBook(mine, book.id, { seriesIndex: -1 }))?.seriesIndex, null, "not a number in a series")
+    await updateOwnBook(mine, book.id, { seriesIndex: 4 })
+    const outOfSeries = await updateOwnBook(mine, book.id, { series: " " })
+    assert.deepEqual([outOfSeries?.series, outOfSeries?.seriesIndex], [null, null], "out of a series, it has no number in one")
 
     // The circle's owner can stop sharing it, and do nothing else.
     assert.equal(await updateOwnBook({ ...theirs, canTakeDown: true }, book.id, { title: "x" }), null)
@@ -589,6 +604,21 @@ async function main() {
         assert.equal(cover?.size, PNG.length, kind)
       }
       assert.equal((await readEpub(await epubFile(), "x")).cover, null)
+    })
+
+    await test("an EPUB's series and its number come with it, as EPUB 3 or calibre says them, and the server keeps them", async () => {
+      const epub3 = await readEpub(await epubFile({ series: "epub3" }), "x")
+      assert.deepEqual([epub3.series, epub3.seriesIndex], ["The Keepers", 2], "the series, not another set it's in")
+      const calibre = await readEpub(await epubFile({ series: "calibre" }), "x")
+      assert.deepEqual([calibre.series, calibre.seriesIndex], ["The Keepers", 3])
+      const none = await readEpub(await epubFile(), "x")
+      assert.deepEqual([none.series, none.seriesIndex], [undefined, undefined])
+
+      const deps = { db: createMemoryDb(), userId: "usr_a", hasBucket: true }
+      const kept = await addOwnBook(deps, { file: await epubFile(), fileName: "a.epub", text: { ...calibre, series: "  The   Keepers ", seriesIndex: 99999 } })
+      assert.deepEqual([kept.series, kept.seriesIndex], ["The Keepers", null], "a number past 9999 isn't one")
+      const plain = await addOwnBook(deps, { file: await epubFile(), fileName: "b.epub", text: none })
+      assert.deepEqual([plain.series, plain.seriesIndex], [null, null])
     })
 
     await test("an EPUB 2 book's names come from its NCX, and a chapter's own heading names one the contents don't", async () => {
@@ -664,7 +694,7 @@ async function main() {
     await test("a comic's pages come in the order of their names, with its title, writer and direction from ComicInfo.xml", async () => {
       const file = await comicFile()
       const text = await readCbz(file, "fallback")
-      assert.deepEqual([text.title, text.author, text.layout, text.direction], ["Night Harbour", "Ada Wren", "pictures", "rtl"])
+      assert.deepEqual([text.title, text.author, text.layout, text.direction, text.series, text.seriesIndex], ["Night Harbour", "Ada Wren", "pictures", "rtl", "Harbour Lights", 2])
       const order = Array.from(text.chapters[0].html.matchAll(/zip:([^"]+)"/g), (match) => decodeURIComponent(match[1]))
       assert.deepEqual(order, ["Vol 1/1.png", "Vol 1/2.jpg", "Vol 1/10.jpg"], "2 before 10; not what a Mac or a dotfile leaves, nor anything but pictures")
       assert.equal(text.cover?.type, "image/png")
@@ -678,7 +708,7 @@ async function main() {
       const db = createMemoryDb()
       const deps = { db, userId: "usr_a", hasBucket: true }
       const added = await addOwnBook(deps, { file, fileName: "night.cbz", format: "cbz", text })
-      assert.deepEqual([added.format, added.title, added.words], ["cbz", "Night Harbour", 0])
+      assert.deepEqual([added.format, added.title, added.words, added.series, added.seriesIndex], ["cbz", "Night Harbour", 0, "Harbour Lights", 2])
       const book = JSON.parse(await (await ownBookFile(deps, added.id, "text"))!.blob.text()) as { layout?: string; direction?: string; chapters: { html: string }[] }
       assert.deepEqual([book.layout, book.direction], ["pictures", "rtl"])
       assert.deepEqual(Array.from(book.chapters[1].html.matchAll(/pic:(\d+)/g), (match) => match[1]), ["0", "1", "2"])

@@ -22,6 +22,8 @@ export interface LibraryItem {
   source: LibrarySource
   format: LibraryFormat
   genres: string[]
+  // The series it's in, if any: `key` bundles books whose series has the same name, whoever's they are.
+  series: { key: string; name: string; index: number | null } | null
   // When it came to the Library: published, added, shared.
   addedAt: string
   // Its own page, for a published book; an upload opens in place.
@@ -35,6 +37,11 @@ export interface LibraryItem {
 }
 
 const firstName = (name: string | null) => (name ?? "").trim().split(/\s+/)[0] || "someone"
+
+const seriesOf = (name: string | null | undefined, index: number | null | undefined): LibraryItem["series"] => {
+  const shown = (name ?? "").replace(/\s+/g, " ").trim()
+  return shown ? { key: shown.toLowerCase(), name: shown, index: index ?? null } : null
+}
 
 export function libraryItems(input: {
   works: WorkSummary[]
@@ -54,6 +61,7 @@ export function libraryItems(input: {
       source: book.mine ? "yours" : "circle",
       format: book.format,
       genres: book.genres,
+      series: seriesOf(book.series, book.seriesIndex),
       addedAt: book.mine ? book.createdAt : (book.sharedAt ?? book.createdAt),
       href: null,
       label: book.mine ? (book.shared ? "Yours · shared with the circle" : "Only you") : `Shared by ${firstName(book.ownerName)}`,
@@ -71,6 +79,7 @@ export function libraryItems(input: {
         source: "circle",
         format: "book",
         genres: work.genres,
+        series: seriesOf(work.series, work.seriesIndex),
         addedAt: work.publishedAt,
         href: `/books/${work.id}`,
         label: "Published here",
@@ -96,14 +105,16 @@ export interface LibraryFilters {
   shelfId: string | null
   format: LibraryFormatFilter
   genre: string | null
+  // One series' books, in its order (a series' key).
+  series: string | null
   query: string
   sort: LibrarySort
 }
 
-export const NO_FILTERS: Omit<LibraryFilters, "tab" | "sort"> = { source: "all", shelfId: null, format: "any", genre: null, query: "" }
+export const NO_FILTERS: Omit<LibraryFilters, "tab" | "sort"> = { source: "all", shelfId: null, format: "any", genre: null, series: null, query: "" }
 
 export const filtered = (filters: LibraryFilters) =>
-  filters.source !== "all" || filters.shelfId !== null || filters.format !== "any" || filters.genre !== null || filters.query.trim() !== ""
+  filters.source !== "all" || filters.shelfId !== null || filters.format !== "any" || filters.genre !== null || filters.series !== null || filters.query.trim() !== ""
 
 // "The Time Machine" sorts under T for Time.
 const sortTitle = (title: string) => title.replace(/^(the|a|an)\s+/i, "")
@@ -114,6 +125,10 @@ const compare: Record<LibrarySort, (left: LibraryItem, right: LibraryItem) => nu
   title: (left, right) => sortTitle(left.title).localeCompare(sortTitle(right.title)),
   author: (left, right) => left.author.localeCompare(right.author) || sortTitle(left.title).localeCompare(sortTitle(right.title)),
 }
+
+// A series in its own order: by number, then the unnumbered by title.
+const inSeries = (left: LibraryItem, right: LibraryItem) =>
+  (left.series?.index ?? Infinity) - (right.series?.index ?? Infinity) || sortTitle(left.title).localeCompare(sortTitle(right.title))
 
 /** The books a tab and its filters show, in the order asked for. Ties keep the order they came in. */
 export function filterLibrary(items: LibraryItem[], filters: LibraryFilters): LibraryItem[] {
@@ -127,10 +142,46 @@ export function filterLibrary(items: LibraryItem[], filters: LibraryFilters): Li
         (!filters.shelfId || (item.entry?.shelfIds.includes(filters.shelfId) ?? false)) &&
         (filters.format === "any" || item.format === filters.format) &&
         (!genre || item.genres.some((entry) => genreKey(entry) === genre)) &&
-        words.every((word) => `${item.title} ${item.author}`.toLowerCase().includes(word)),
+        (!filters.series || item.series?.key === filters.series) &&
+        words.every((word) => `${item.title} ${item.author} ${item.series?.name ?? ""}`.toLowerCase().includes(word)),
     )
-    .sort(compare[filters.sort])
+    .sort(filters.series ? inSeries : compare[filters.sort])
 }
+
+/** A series' name as most of its books spell it ("The Lamplight Cycle" over one book's "the lamplight cycle"); a tie goes to the earliest in the series. */
+export function seriesName(books: LibraryItem[]): string {
+  const counts = new Map<string, number>()
+  for (const book of [...books].sort(inSeries)) if (book.series) counts.set(book.series.name, (counts.get(book.series.name) ?? 0) + 1)
+  return [...counts].reduce((best, entry) => (entry[1] > best[1] ? entry : best), ["", 0])[0]
+}
+
+/** Two or more books of one series, shown as one. */
+export interface SeriesBundle {
+  // The series' key, as LibraryFilters.series takes it.
+  key: string
+  name: string
+  // In the series' order.
+  books: LibraryItem[]
+}
+
+/**
+ * The books as the grid shows them: each series with two or more of them bundled into one, where its first
+ * book in the order asked for would be; a book alone in its series stays a book.
+ */
+export function bundleSeries(items: LibraryItem[]): (LibraryItem | SeriesBundle)[] {
+  const together = new Map<string, LibraryItem[]>()
+  for (const item of items) if (item.series) together.set(item.series.key, [...(together.get(item.series.key) ?? []), item])
+  const shown: (LibraryItem | SeriesBundle)[] = []
+  for (const item of items) {
+    const series = item.series
+    const books = series ? (together.get(series.key) ?? []) : []
+    if (!series || books.length < 2) shown.push(item)
+    else if (books[0] === item) shown.push({ key: series.key, name: seriesName(books), books: [...books].sort(inSeries) })
+  }
+  return shown
+}
+
+export const isBundle = (entry: LibraryItem | SeriesBundle): entry is SeriesBundle => "books" in entry
 
 /** The genres to choose from: every book's. */
 export function libraryGenres(items: LibraryItem[]): string[] {
@@ -154,3 +205,47 @@ export const continueReading = (items: LibraryItem[], limit = 6) =>
 export const STATUS_LABELS: Record<ReadingStatus, string> = { want: "Want to read", reading: "Reading", finished: "Finished" }
 
 export const percent = (fraction: number) => `${Math.round(Math.min(1, Math.max(0, fraction)) * 100)}%`
+
+// A spreadsheet cell: quoted when it must be, and never read as a formula (a title can be anyone's words).
+const csvCell = (value: string) => {
+  const safe = /^[=+\-@\t\r]/.test(value) ? `'${value}` : value
+  return /[",\r\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe
+}
+
+/** Where each of their own books goes in an export (books/<title>.<epub|pdf|cbz>), each name once. */
+export function libraryExportPaths(items: LibraryItem[]): Map<string, string> {
+  const paths = new Map<string, string>()
+  const taken = new Set<string>()
+  for (const item of items) {
+    if (!item.upload?.mine) continue
+    const base = item.title.replace(/[\\/:*?"<>|]/g, " ").replace(/\s+/g, " ").trim().slice(0, 120) || "Untitled"
+    let path = `books/${base}.${item.format}`
+    for (let n = 2; taken.has(path.toLowerCase()); n += 1) path = `books/${base} (${n}).${item.format}`
+    taken.add(path.toLowerCase())
+    paths.set(item.key, path)
+  }
+  return paths
+}
+
+/** The Library as a spreadsheet (CSV): every book, what they keep about it, and where its file is in the export. */
+export function libraryCsv(items: LibraryItem[], shelves: { id: string; name: string }[], files: Map<string, string> = new Map()): string {
+  const shelfNames = new Map(shelves.map((shelf) => [shelf.id, shelf.name]))
+  const rows = [
+    ["Title", "Author", "Series", "Number", "Format", "From", "Status", "Progress", "Shelves", "Added", "Last read", "File"],
+    ...items.map((item) => [
+      item.title,
+      item.author,
+      item.series?.name ?? "",
+      item.series?.index?.toString() ?? "",
+      LIBRARY_FORMATS[item.format],
+      item.label,
+      item.entry?.status ? STATUS_LABELS[item.entry.status] : "",
+      item.entry && item.entry.fraction > 0 ? percent(item.entry.fraction) : "",
+      (item.entry?.shelfIds ?? []).flatMap((id) => shelfNames.get(id) ?? []).join("; "),
+      item.addedAt.slice(0, 10),
+      item.entry?.readAt?.slice(0, 10) ?? "",
+      files.get(item.key) ?? "",
+    ]),
+  ]
+  return rows.map((row) => row.map(csvCell).join(",")).join("\r\n") + "\r\n"
+}

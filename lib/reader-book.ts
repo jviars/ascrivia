@@ -64,6 +64,14 @@ export const DEFAULT_READER_PREFERENCES: ReaderPreferences = {
   counter: "chapter",
 }
 
+// The page colors every reader's Appearance offers.
+export const READER_THEMES: { id: ReaderTheme; label: string }[] = [
+  { id: "paper", label: "Paper" },
+  { id: "sepia", label: "Sepia" },
+  { id: "night", label: "Night" },
+  { id: "theme", label: "Theme" },
+]
+
 export const READER_PAGE_TURNS: { id: ReaderPageTurn; label: string }[] = [
   { id: "curl", label: "Curl" },
   { id: "slide", label: "Slide" },
@@ -446,9 +454,6 @@ export const loadReaderPreferences = (): ReaderPreferences => {
     return DEFAULT_READER_PREFERENCES
   }
 }
-
-/** Night, or back to the light page they had: the readers' dark-mode button. */
-export const toggledReaderTheme = (theme: ReaderTheme, lastLight: ReaderTheme): ReaderTheme => (theme === "night" ? (lastLight === "night" ? "paper" : lastLight) : "night")
 
 export const saveReaderPreferences = (preferences: ReaderPreferences): void => {
   if (typeof window === "undefined") return

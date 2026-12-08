@@ -307,6 +307,9 @@ export interface WorkSummary {
   hearted: boolean
   publishedAt: string
   updatedAt: string
+  // In the Library's list, when the book is in one of its writer's series: the series' name and the book's place in it.
+  series?: string
+  seriesIndex?: number
 }
 
 export interface WorkNoteView {

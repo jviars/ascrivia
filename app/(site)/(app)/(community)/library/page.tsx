@@ -5,13 +5,16 @@
 // they follow.
 // - The tabs show the ones they're reading, want to read or have finished.
 // - The filters narrow it by where a book is from, its format, its genre or a shelf of their own.
+// - Two or more books of one series are bundled into one card, which opens to the series in its order.
 // - The ⋯ beside each title opens the book's details (components/library/book-sheet.tsx).
 // ?tab= picks a tab; ?from= (yours, circle, following) picks where books come from.
 
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import Link from "next/link"
 import { useSearchParams } from "next/navigation"
-import { BookOpen, Library, Lock, MoreHorizontal, Pencil, Plus, Search, SlidersHorizontal, Trash2, Upload } from "lucide-react"
+import FileSaver from "file-saver"
+import JSZip from "jszip"
+import { ArrowLeft, BookOpen, Download, Layers, Library, Lock, MoreHorizontal, Pencil, Plus, Search, SlidersHorizontal, Trash2, Upload } from "lucide-react"
 import { BookCard, BookGrid } from "@/components/community/book-card"
 import { EmptyNote, PageHeader } from "@/components/community/community-shell"
 import { LibraryTabs } from "@/components/community/library-tabs"
@@ -45,15 +48,20 @@ import { formatRelativeTime } from "@/lib/community/text"
 import { readCbz, readEpub } from "@/lib/epub-import"
 import { addShelf, deleteShelf, getLibrary, renameShelf, SHELF_NAME_MAX, type LibraryEntryView, type ShelfView } from "@/lib/library"
 import {
+  bundleSeries,
   continueReading,
   filtered as isFiltered,
   filterLibrary,
+  isBundle,
   LIBRARY_FORMATS,
   LIBRARY_SORTS,
   LIBRARY_TABS,
+  libraryCsv,
+  libraryExportPaths,
   libraryGenres,
   libraryItems,
   NO_FILTERS,
+  seriesName,
   percent,
   STATUS_LABELS,
   type LibraryFilters,
@@ -61,6 +69,7 @@ import {
   type LibraryItem,
   type LibrarySort,
   type LibraryTab,
+  type SeriesBundle,
 } from "@/lib/library-view"
 import { notifyFailure, notifySuccess } from "@/lib/notify"
 import { addOwnBook, listOwnBooks, OWN_BOOK_ACCEPT, ownBookFile, ownBookKind, ownBookText, updateOwnBook, type OwnBookView } from "@/lib/own-books"
@@ -79,6 +88,9 @@ const nameOf = (file: File) => file.name.replace(/\.[a-z0-9]{1,5}$/i, "").replac
 
 // What word processors write as a PDF's title when nobody gave it one.
 const madeUpTitle = (title: string) => !title || /^(untitled|microsoft word - )|\.(docx?|pages|odt|rtf|txt|pdf|indd|tex)$/i.test(title)
+
+// shortcut: an export is zipped in the browser's memory, so past this its books' files stay out (the list still comes); stream the zip if shelves grow past it.
+const EXPORT_FILES_MAX = 1024 * 1024 * 1024
 
 type Uploads = { books: OwnBookView[]; shared: OwnBookView[]; maxBytes: number; canTakeDown: boolean }
 type Open = { item: LibraryItem; book: ReaderBook | null }
@@ -101,6 +113,7 @@ function LibraryShelves() {
   const [shelfId, setShelfId] = useState<string | null>(null)
   const [format, setFormat] = useState<LibraryFormatFilter>("any")
   const [genre, setGenre] = useState<string | null>(null)
+  const [series, setSeries] = useState<string | null>(null)
   const [query, setQuery] = useState("")
   const [sort, setSort] = useState<LibrarySort>("added")
   const [filtersOpen, setFiltersOpen] = useState(false)
@@ -113,6 +126,7 @@ function LibraryShelves() {
   const [problem, setProblem] = useState<string | null>(null)
 
   const [adding, setAdding] = useState<Adding | null>(null)
+  const [exporting, setExporting] = useState(false)
   const [opening, setOpening] = useState<string | null>(null)
   const [open, setOpen] = useState<Open | null>(null)
   const [details, setDetails] = useState<LibraryItem | null>(null)
@@ -141,7 +155,7 @@ function LibraryShelves() {
     () => libraryItems({ works: works ?? [], books: uploads?.books ?? [], shared: uploads?.shared ?? [], entries: entries ?? [] }),
     [entries, uploads, works],
   )
-  const filters: LibraryFilters = { tab, source: source === "following" ? "all" : source, shelfId, format, genre, query, sort }
+  const filters: LibraryFilters = { tab, source: source === "following" ? "all" : source, shelfId, format, genre, series, query, sort }
   const shown = filterLibrary(items, filters)
   const genres = useMemo(() => libraryGenres(items), [items])
   const continuing = continueReading(items)
@@ -158,6 +172,7 @@ function LibraryShelves() {
     setShelfId(NO_FILTERS.shelfId)
     setFormat(NO_FILTERS.format)
     setGenre(NO_FILTERS.genre)
+    setSeries(NO_FILTERS.series)
     setQuery(NO_FILTERS.query)
   }
 
@@ -210,6 +225,29 @@ function LibraryShelves() {
     }
   }
 
+  // Library.zip: library.csv lists every book with what they keep about it, and books/ holds the files they added.
+  const exportLibrary = async () => {
+    setExporting(true)
+    try {
+      const zip = new JSZip()
+      const paths = libraryExportPaths(items)
+      const bytes = items.reduce((sum, item) => sum + (paths.has(item.key) ? (item.upload?.bytes ?? 0) : 0), 0)
+      const withFiles = bytes <= EXPORT_FILES_MAX
+      for (const item of withFiles ? items : []) {
+        const path = paths.get(item.key)
+        if (path) zip.file(path, await ownBookFile(item.id))
+      }
+      zip.file("library.csv", libraryCsv(items, shelves, withFiles ? paths : new Map()))
+      FileSaver.saveAs(await zip.generateAsync({ type: "blob" }), "Library.zip")
+      if (withFiles) notifySuccess(`Your Library is exported: ${items.length === 1 ? "1 book" : `${items.length} books`} in library.csv${paths.size > 0 ? `, and the ${paths.size === 1 ? "file" : `${paths.size} files`} you added` : ""}.`)
+      else notifySuccess(`Your Library is exported to library.csv. The books you added come to ${formatBytes(bytes)}, more than a browser can zip at once, so their files stayed out.`)
+    } catch (error) {
+      notifyFailure(error, "Your Library couldn’t be exported. Try again.")
+    } finally {
+      setExporting(false)
+    }
+  }
+
   // A published book opens on its own page; an upload opens here.
   const read = async (item: LibraryItem) => {
     if (!item.upload) return
@@ -255,7 +293,8 @@ function LibraryShelves() {
     }
   }
 
-  const heading = shelf?.name ?? TAB_NAMES[tab]
+  const seriesHeading = series ? seriesName(items.filter((item) => item.series?.key === series)) || null : null
+  const heading = seriesHeading ?? shelf?.name ?? TAB_NAMES[tab]
 
   return (
     <div>
@@ -263,10 +302,16 @@ function LibraryShelves() {
         title="Library"
         description="Every book you can read here, in one place: what the circle has published and your own EPUBs, PDFs and comics."
         actions={
-          <Button disabled={adding !== null || uploads === null} onClick={() => input.current?.click()}>
-            <Upload />
-            {adding ? "Adding…" : "Add a book"}
-          </Button>
+          <>
+            <Button variant="outline" disabled={!ready || exporting} onClick={() => void exportLibrary()}>
+              <Download />
+              {exporting ? "Exporting…" : "Export"}
+            </Button>
+            <Button disabled={adding !== null || uploads === null} onClick={() => input.current?.click()}>
+              <Upload />
+              {adding ? "Adding…" : "Add a book"}
+            </Button>
+          </>
         }
       />
       <input
@@ -381,6 +426,11 @@ function LibraryShelves() {
           </section>
 
           <div className="mb-4 flex flex-wrap items-baseline gap-x-3 gap-y-1">
+            {series ? (
+              <Button variant="ghost" size="sm" className="-ml-2 self-center" onClick={() => setSeries(null)} aria-label="Back to all your books">
+                <ArrowLeft />
+              </Button>
+            ) : null}
             <h2 className="font-serif text-xl">{heading}</h2>
             {ready ? <span className="text-sm text-muted-foreground">{shown.length === 1 ? "1 book" : `${shown.length.toLocaleString()} books`}</span> : null}
             {shelf ? (
@@ -416,9 +466,13 @@ function LibraryShelves() {
             </EmptyNote>
           ) : (
             <BookGrid>
-              {shown.map((item) => (
-                <LibraryCard key={item.key} item={item} opening={opening === item.key} onRead={() => void read(item)} onDetails={() => setDetails(item)} />
-              ))}
+              {(series ? shown : bundleSeries(shown)).map((entry) =>
+                isBundle(entry) ? (
+                  <SeriesCard key={`series:${entry.key}`} bundle={entry} onOpen={() => setSeries(entry.key)} />
+                ) : (
+                  <LibraryCard key={entry.key} item={entry} numbered={series !== null} opening={opening === entry.key} onRead={() => void read(entry)} onDetails={() => setDetails(entry)} />
+                ),
+              )}
             </BookGrid>
           )}
         </>
@@ -573,7 +627,43 @@ function ContinueCard({ item, onRead }: { item: LibraryItem; onRead: () => void 
   )
 }
 
-function LibraryCard({ item, opening, onRead, onDetails }: { item: LibraryItem; opening: boolean; onRead: () => void; onDetails: () => void }) {
+// Two or more books of one series as one: their covers stacked, the series' name, and how many there are.
+function SeriesCard({ bundle, onOpen }: { bundle: SeriesBundle; onOpen: () => void }) {
+  const [first, ...rest] = bundle.books
+  const authors = [...new Set(bundle.books.map((book) => book.author).filter(Boolean))]
+  const finished = bundle.books.filter((book) => book.entry?.status === "finished").length
+  return (
+    <div className="group min-w-0">
+      <button
+        type="button"
+        onClick={onOpen}
+        aria-label={`${bundle.name}: a series of ${bundle.books.length} books`}
+        className="block w-full min-w-0 rounded-lg text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-4"
+      >
+        {/* As tall as a single cover (2:3): the front one is 90% wide, so the rest of its height is room for the two behind. */}
+        <span className="relative block pr-[10%] pt-[15%] transition-transform group-hover:-translate-y-1">
+          {rest
+            .slice(0, 2)
+            .reverse()
+            .map((book, at, behind) => (
+              <span key={book.key} className={cn("absolute w-[90%] brightness-[0.92]", at === behind.length - 1 ? "left-[5%] top-[7.5%]" : "left-[10%] top-0")} aria-hidden="true">
+                <LibraryCover item={book} />
+              </span>
+            ))}
+          <LibraryCover item={first} className="relative" />
+        </span>
+        <span className="mt-3 line-clamp-2 block break-words text-[15px] font-semibold leading-snug">{bundle.name}</span>
+        <span className="block truncate text-xs text-muted-foreground">{authors.join(", ")}</span>
+      </button>
+      <p className="mt-1 flex items-center gap-1 truncate text-xs text-muted-foreground">
+        <Layers className="h-3 w-3 shrink-0" aria-hidden="true" />
+        {bundle.books.length} books{finished > 0 ? ` · ${finished} finished` : ""}
+      </p>
+    </div>
+  )
+}
+
+function LibraryCard({ item, numbered = false, opening, onRead, onDetails }: { item: LibraryItem; numbered?: boolean; opening: boolean; onRead: () => void; onDetails: () => void }) {
   const status = item.entry?.status ?? null
   const fraction = item.entry?.fraction ?? 0
   const cover = (
@@ -629,6 +719,7 @@ function LibraryCard({ item, opening, onRead, onDetails }: { item: LibraryItem; 
       <p className="mt-1 flex items-center gap-1 truncate text-xs text-muted-foreground">
         {item.format !== "book" ? <span className="rounded-sm bg-overlay/[0.08] px-1 text-[10px] font-bold uppercase tracking-wide">{item.format}</span> : null}
         {item.private ? <Lock className="h-3 w-3 shrink-0" aria-label="Only you can see it" /> : null}
+        {numbered && item.series?.index != null ? `Book ${item.series.index} · ` : ""}
         {item.label}
       </p>
       {status ? (

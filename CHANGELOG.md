@@ -4,6 +4,14 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+- The Library bundles a series. Two or more books of one series show as one card, their covers stacked; open it for the series in its order, by number, with any unnumbered books last. An EPUB's series and number come from the book (EPUB 3 or calibre), a comic's from its ComicInfo.xml, and you can set or change them from the ⋯ beside a book you added. A published book in one of its writer's series is bundled with the rest.
+- **Export** on the Library downloads Library.zip: library.csv lists every book with its series, status, progress, shelves and dates, and books/ holds the EPUBs, PDFs and comics you added.
+- The PDF reader has an Appearance menu (the T) with the page colors and page turns, as the other readers do.
+
+### Removed
+- The dark mode button (the moon) in the readers' top bars. Night is under Appearance with the other page colors, and the readers still remember it.
+
 ## [0.1.6] - 2026-12-08
 
 ### Added

@@ -129,6 +129,26 @@ async function coverOf(zip: JSZip, opfPath: string, opf: Document, manifest: Map
   return bytes && bytes.length > 0 && bytes.length <= MAX_COVER_BYTES ? new Blob([bytes as BlobPart], { type: item.type }) : null
 }
 
+// "2", "2.0", "2.5", "Vol. 3" → a book's number in its series.
+const seriesNumber = (value: string | null | undefined): number | undefined => {
+  const number = Number.parseFloat(/\d+(\.\d+)?/.exec(value ?? "")?.[0] ?? "")
+  return Number.isFinite(number) ? number : undefined
+}
+
+/** The series an EPUB says it's in, and its number: EPUB 3's belongs-to-collection, else calibre's metadata. */
+function epubSeries(opf: Document): Pick<OwnBookText, "series" | "seriesIndex"> {
+  const metas = named(opf, "meta")
+  const refined = (id: string, property: string) => metas.find((meta) => meta.getAttribute("refines") === `#${id}` && meta.getAttribute("property") === property)
+  const collections = metas.filter((meta) => meta.getAttribute("property") === "belongs-to-collection" && textOf(meta))
+  const collection = collections.find((meta) => textOf(refined(meta.getAttribute("id") ?? "", "collection-type")) === "series") ?? collections[0]
+  if (collection) {
+    const id = collection.getAttribute("id") ?? ""
+    return { series: textOf(collection), seriesIndex: seriesNumber(textOf(refined(id, "group-position"))) }
+  }
+  const calibre = (name: string) => metas.find((meta) => meta.getAttribute("name") === name)?.getAttribute("content")?.trim() ?? ""
+  return calibre("calibre:series") ? { series: calibre("calibre:series"), seriesIndex: seriesNumber(calibre("calibre:series_index")) } : {}
+}
+
 /** The book in an EPUB file, or an Error saying why it can't be read. */
 export async function readEpub(file: Blob, fallbackTitle: string): Promise<OwnBookText & { cover: Blob | null }> {
   let zip: JSZip
@@ -183,6 +203,7 @@ export async function readEpub(file: Blob, fallbackTitle: string): Promise<OwnBo
   return {
     title: textOf(named(opf, "title")[0]) || fallbackTitle,
     author: named(opf, "creator").map(textOf).filter(Boolean).join(", "),
+    ...epubSeries(opf),
     chapters: pictures && coverPage ? [coverPage, ...chapters] : chapters,
     ...(pictures ? { layout: "pictures" as const } : {}),
     ...(spine?.getAttribute("page-progression-direction") === "rtl" ? { direction: "rtl" as const } : {}),
@@ -219,6 +240,7 @@ export async function readCbz(file: Blob, fallbackTitle: string): Promise<OwnBoo
   return {
     title: field("Title") || series || fallbackTitle,
     author: [field("Writer"), field("Penciller")].filter(Boolean).join(", "),
+    ...(field("Series") ? { series: field("Series"), seriesIndex: seriesNumber(field("Number") || field("Volume")) } : {}),
     chapters: [{ title: "", html: pages.map((page) => `<img src="${zipPicture(page)}" alt="">`).join("") }],
     layout: "pictures",
     ...(/^yes.*right.*left$/i.test(field("Manga").replace(/\s+/g, "")) ? { direction: "rtl" as const } : {}),
