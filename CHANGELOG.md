@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.1.7] - 2026-12-08
+
 ### Added
 - The Library bundles a series. Two or more books of one series show as one card, their covers stacked; open it for the series in its order, by number, with any unnumbered books last. An EPUB's series and number come from the book (EPUB 3 or calibre), a comic's from its ComicInfo.xml, and you can set or change them from the ⋯ beside a book you added. A published book in one of its writer's series is bundled with the rest.
 - **Export** on the Library downloads Library.zip: library.csv lists every book with its series, status, progress, shelves and dates, and books/ holds the EPUBs, PDFs and comics you added.
