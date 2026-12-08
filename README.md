@@ -5,8 +5,9 @@
 <h1 align="center">Ascrivia</h1>
 
 <p align="center">
-  <strong>A writing app for a small circle of friends, run by the circle.</strong><br>
-  Manuscripts, writing together in real time, chapters shared for feedback, a board, sprints and challenges, in one place you own.
+  <strong>Write and read with a small circle of friends, in an app the circle runs.</strong><br>
+  Manuscripts, writing together in real time, chapters shared for feedback, a board, sprints and challenges, and a library and e-reader for each other's books and your own EPUBs, PDFs and comics, in one place you own.<br>
+  <a href="https://ascrivia.com">ascrivia.com</a> · <a href="https://ascrivia.com/docs/">Docs</a>
 </p>
 
 <p align="center">
