@@ -9,7 +9,7 @@ export default function manifest(): MetadataRoute.Manifest {
   return {
     name: APP_NAME,
     short_name: APP_NAME,
-    description: "A writing app that a circle of friends runs for themselves.",
+    description: "A writing and reading app that a circle of friends runs for themselves.",
     id: "/",
     start_url: "/home",
     scope: "/",

@@ -10,7 +10,7 @@ import { APP_NAME, STORAGE_KEYS } from "@/lib/brand"
 // (the server also says so on every response, lib/server/security-headers.ts).
 export const metadata: Metadata = {
   title: { default: APP_NAME, template: `%s · ${APP_NAME}` },
-  description: "A writing app that a circle of friends runs for themselves.",
+  description: "A writing and reading app that a circle of friends runs for themselves.",
   applicationName: APP_NAME,
   robots: { index: false, follow: false },
   icons: {

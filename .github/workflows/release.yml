@@ -68,6 +68,7 @@ jobs:
           tags: ghcr.io/${{ github.repository }}:${{ steps.version.outputs.version }}
           labels: |
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.description=A writing and reading app for a small circle of friends, run by the circle.
             org.opencontainers.image.version=${{ steps.version.outputs.version }}
             org.opencontainers.image.revision=${{ github.sha }}
           cache-from: type=gha
@@ -81,6 +82,7 @@ jobs:
           tags: ghcr.io/${{ github.repository }}-db:${{ steps.version.outputs.version }}
           labels: |
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.description=The Postgres database of an Ascrivia circle.
             org.opencontainers.image.version=${{ steps.version.outputs.version }}
             org.opencontainers.image.revision=${{ github.sha }}
       - name: Move the moving tags

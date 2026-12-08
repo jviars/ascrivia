@@ -4,6 +4,9 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Changed
+- Ascrivia calls itself a writing and reading app: in the README, in the title and description a browser and a phone's home screen show, on About, and on the Docker image the next release publishes.
+
 ## [0.1.7] - 2026-12-08
 
 ### Added

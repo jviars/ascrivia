@@ -41,7 +41,7 @@ export default function AboutPage() {
     <div className="space-y-10 pb-6">
       <header>
         <h1 className="font-serif text-[2.1rem] font-medium leading-tight">About Ascrivia</h1>
-        <p className="mt-1 text-muted-foreground">A writing app that a circle of friends runs for themselves.</p>
+        <p className="mt-1 text-muted-foreground">A writing and reading app that a circle of friends runs for themselves.</p>
       </header>
 
       <Section id="what-it-is" title="What it is">
