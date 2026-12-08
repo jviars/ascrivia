@@ -34,13 +34,24 @@ hosting, which comes to a few dollars a month.
 
 ## What it looks like
 
-These are screenshots of Ascrivia 0.1.0 as it runs, from a demo circle on one computer. The names and
-words are made up.
+These are screenshots of Ascrivia as it runs, from a demo circle on one computer: the writing room and the
+reader on a phone from 0.1.7, the rest from 0.1.0. The names and words are made up.
 
 <p align="center">
-  <img src="docs/screenshots/write.webp" alt="The writing room: a manuscript's binder on the left, a chapter on the page, and the Write, Plan, Review and Publish modes along the top" width="100%">
+  <img src="docs/screenshots/write.webp" alt="The writing room at night: a manuscript's binder on the left with its parts, chapters, notes and research, a scene on the page, today's word goal above it, and the Write, Plan, Review and Publish modes along the top" width="100%">
   <br><em>The writing room: your manuscript in a binder, a chapter on the page.</em>
 </p>
+
+<table>
+  <tr>
+    <td width="33%"><img src="docs/screenshots/reader-page.webp" alt="The reader on a phone: a chapter's first page, set justified like a printed book, with the book's title above it and the page number below"></td>
+    <td width="33%"><img src="docs/screenshots/reader-search.webp" alt="Search in the reader: five matches for boat, each with its chapter and the words around it, over the page"></td>
+    <td width="33%"><img src="docs/screenshots/reader-settings.webp" alt="Themes and Settings over a dark page: text size, the Paper, Sepia, Night and Theme page colors, three typefaces and page turns"></td>
+  </tr>
+  <tr>
+    <td colspan="3" align="center"><em>Reading on a phone: a chapter set like a printed page, search inside the book, and Themes &amp; Settings.</em></td>
+  </tr>
+</table>
 
 <table>
   <tr>
