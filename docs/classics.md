@@ -18,7 +18,7 @@ Nothing about a classic is in the database. Each one is static files in `public/
 | --- | --- |
 | `public/classics/<id>/book.json` | The book as the e-reader opens it: a cover page, then its chapters as the reader's HTML. |
 | `public/classics/<id>/cover.jpg`, `cover@2x.jpg` | Standard Ebooks' cover at 242 × 363 and 484 × 726. Missing for the four typeset covers. |
-| `lib/classics/catalog.json` | Every book's card: title, author, blurb, genres, length, and versions of its files. The Classics shelf sends this to browsers (about 7 KB gzipped). |
+| `lib/classics/catalog.json` | Every book's card: title, author, blurb, genres, length, and versions of its files. The Library sends this to browsers for its classics (about 7 KB gzipped). |
 | `lib/classics/details.json` | Descriptions, contents and credits for each book's own page. Only the server reads it. |
 
 All 58 come to about 48 MB of text (17 MB gzipped) and 6 MB of covers. A reader downloads one book when they press **Start reading**, typically 100 to 400 KB gzipped (O. Henry's collected stories, the largest, are 2 MB). Browsers keep each file for a year (the `headers()` in [`next.config.mjs`](../next.config.mjs)); the app asks for them with `?v=<version>`, so a re-imported book gets a new address.

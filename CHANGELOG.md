@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.1.3] - 2026-12-07
+
 ### Added
 - One Library for every book you can read here: what the circle has published, the classics, your own EPUBs and PDFs, and the ones others shared. Search it, filter it by where a book is from, its format or its genre, and sort it by when it was added or read, its title or its author.
 - Mark any book Want to read, Reading or Finished, and see the ones you're partway through under Continue reading. Ascrivia keeps your place on the server, so a book opens at the same page on every device you sign in on, and reaching the end marks it Finished.
