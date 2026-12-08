@@ -1,6 +1,7 @@
 // "Report a problem" from the account menu. Each one is kept in the database (the feedback
 // collection), where the circle's owners read it under Settings → Inbox, and emailed to them once the
-// circle has email (lib/server/support-mail.ts). Nothing leaves the circle.
+// circle has email (lib/server/support-mail.ts). The server sends it nowhere else: posting it on GitHub
+// is something the writer or an owner does themselves, in their own browser.
 // Only writers signed in to the circle can send one. When it can be neither saved nor emailed, the
 // whole thing goes to the server's log.
 

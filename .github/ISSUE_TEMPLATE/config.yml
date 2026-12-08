@@ -1,0 +1,6 @@
+blank_issues_enabled: false
+contact_links:
+  # There's no SECURITY.md; CONTRIBUTING.md sends security problems to GitHub's private vulnerability reports.
+  - name: Report a security problem privately
+    url: https://github.com/jviars/ascrivia/security/advisories/new
+    about: Please don't open a public issue for a security problem.

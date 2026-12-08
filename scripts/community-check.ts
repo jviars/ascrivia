@@ -6,6 +6,7 @@
 
 import { createStoryEntity } from "../lib/story-bible"
 import assert from "node:assert/strict"
+import { readFileSync } from "node:fs"
 import { createId, createMemoryDb, type CloudDb } from "../lib/cloud/local-db"
 import { createPostgresDb } from "../lib/cloud/postgres-db"
 import { COMMUNITY_METHODS, SERVER_TROUBLE, SERVICE_METHODS } from "../lib/cloud/remote-protocol"
@@ -53,6 +54,7 @@ import { deleteScheduledAccounts, purgeUnpublished } from "../lib/community/remo
 import { moveToTrash, restoreFromTrash } from "../lib/binder-trash"
 import { readSigned, signValue, SIGNING_LABELS } from "../lib/signing"
 import { describeBrowser, feedbackPath, feedbackSections, formatFeedbackEmail } from "../lib/support/feedback-email"
+import { GITHUB_URL_MAX, githubIssueUrl } from "../lib/support/github-issue"
 import { cleanProblemRequest, mergeProblem, PROBLEM_WRITERS_KEPT, problemId, problemKey } from "../lib/support/problems"
 import { loadProjectZip } from "../lib/project-io"
 import { fingerprintProject } from "../lib/project-fingerprint"
@@ -1754,6 +1756,75 @@ async function main() {
     assert.equal(at("/\\elsewhere.example"), "/")
     assert.equal(at("https://elsewhere.example/a?b=1"), "/a?b=1")
     assert.equal(at("an unknown page"), "an unknown page")
+  })
+
+  await test("a problem posted on GitHub carries what helps fix it, and nothing about the circle or who sent it", async () => {
+    const circle = "https://salt-orchard-x7k2.up.railway.app"
+    const stack = `at Binder (${circle}/_next/static/chunks/app-4f2a.js:10:5)\nat save@${circle}/_next/static/chunks/editor.js:3:9`
+    const report = {
+      kind: "problem" as const,
+      message: `Saving “The Salt Orchard” went blank. ada@example.com saw it too, @maya_writes said. ${circle}/write/p_mf3k2x9a1b2c3d4e5f`,
+      count: undefined,
+      writers: undefined,
+      details: {
+        where: { url: `${circle}/write/p_mf3k2x9a1b2c3d4e5f`, title: "Chapter Nine — Ascrivia" },
+        app: { version: "0.1.2", commit: "d8d8f8c0123456789" },
+        browser: { userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7; rv:141.0) Gecko/20100101 Firefox/141.0" },
+        screens: { editor: { project: "The Salt Orchard", chapter: "Chapter Nine", words: "She opened the gate." } },
+        look: { preferences: { penName: "Ada Quill" } },
+        recentPages: [{ at: "2026-12-07T10:00:00Z", path: "/u/ada" }],
+        recentProblems: [
+          { kind: "save-failed", message: "Couldn't save “Chapter Nine” for user 3f2b8c1e-9a4d-4e2f-8b7c-1d2e3f4a5b6c", stack },
+          { kind: "console-error", message: "Draft text: She opened the gate." },
+          { kind: "shown", message: "Shared with Ada Quill" },
+          { kind: "error", message: "TypeError: Cannot read properties of undefined (reading 'title')", source: `${circle}/_next/static/chunks/app-4f2a.js:10:5`, stack },
+        ],
+      },
+    }
+    const url = new URL(githubIssueUrl(report))
+    assert.equal(`${url.origin}${url.pathname}`, "https://github.com/jviars/ascrivia/issues/new")
+    assert.equal(url.searchParams.get("template"), "bug_report.yml")
+    // Every field it fills is a field of the issue form.
+    const formIds = [...readFileSync(new URL("../.github/ISSUE_TEMPLATE/bug_report.yml", import.meta.url), "utf8").matchAll(/^\s+id: (\S+)$/gm)].map((match) => match[1])
+    for (const key of url.searchParams.keys()) if (key !== "template" && key !== "title") assert.ok(formIds.includes(key), `${key} is a field of the form`)
+
+    const all = decodeURIComponent(url.search)
+    for (const secret of ["salt-orchard-x7k2", "railway.app", "ada@example.com", "maya_writes", "p_mf3k2x9a1b2c3d4e5f", "3f2b8c1e", "The Salt Orchard", "Chapter Nine", "She opened the gate", "Ada Quill", "/u/ada"]) {
+      assert.ok(!all.includes(secret), `leaves out ${secret}`)
+    }
+    assert.ok(url.searchParams.get("what-happened")?.startsWith("Saving “…” went blank. [email] saw it too, @[someone] said. /write/[id]"))
+    assert.equal(url.searchParams.get("version"), "0.1.2 (d8d8f8c01234)")
+    assert.equal(url.searchParams.get("browser"), "Firefox 141 on macOS")
+    const errors = url.searchParams.get("errors") ?? ""
+    assert.ok(errors.startsWith("[save-failed] Couldn't save “…” for user [id]\nat Binder (/_next/static/chunks/app-4f2a.js:10:5)\nat save@/_next/static/chunks/editor.js:3:9"))
+    assert.ok(errors.includes("[error] TypeError: Cannot read properties of undefined (reading 'title')\nat /_next/static/chunks/app-4f2a.js:10:5"))
+    assert.ok(!errors.includes("console-error") && !errors.includes("[shown]"), "console messages and toasts stay in the circle")
+
+    // A long report is cut to fit: the oldest errors first, then stacks, then the words, never past the limit.
+    const long = githubIssueUrl({
+      ...report,
+      message: `${"🙂 It froze. ".repeat(400)}`,
+      details: { ...report.details, recentProblems: Array.from({ length: 25 }, (_, index) => ({ kind: "error", message: `Error ${index}`, stack: "at x\n".repeat(400) })) },
+    })
+    assert.ok(long.length <= GITHUB_URL_MAX, `${long.length} fits`)
+    const longUrl = new URL(long)
+    assert.ok(longUrl.searchParams.get("what-happened")?.startsWith("🙂 It froze."))
+    assert.equal(longUrl.searchParams.get("template"), "bug_report.yml")
+
+    // An error the app hit says so, how often, and where in the code; not who it happened to.
+    const error = new URL(
+      githubIssueUrl({
+        kind: "error",
+        message: "Cannot read properties of undefined (reading 'title')",
+        count: 3,
+        writers: ["u_mf3k2x9a1b2c3d4e5f", "u_mf3k2x9a1b2c3d4e6a"],
+        details: { problem: { kind: "error", source: `${circle}/_next/static/chunks/app.js:1:2`, stack }, where: { url: "/write/p_1" }, app: { version: "0.1.2" } },
+      }),
+    )
+    assert.equal(error.searchParams.get("title"), "Error: Cannot read properties of undefined (reading 'title')")
+    assert.match(error.searchParams.get("what-happened") ?? "", /on its own, 3 times, by 2 signed-in writers/)
+    assert.ok(error.searchParams.get("errors")?.includes("at Binder (/_next/static/chunks/app-4f2a.js:10:5)"))
+    assert.ok(!decodeURIComponent(error.search).includes("u_mf3k2x9a1b2c3d4e5f") && !decodeURIComponent(error.search).includes("railway.app"))
   })
 
   await test("pages attached to a thread are the chosen chapters only, and replies quote only their words", async () => {

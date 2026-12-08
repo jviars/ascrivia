@@ -1,0 +1,25 @@
+name: Feature request
+description: An idea for Ascrivia.
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: Anyone can read this page, so leave out anything private.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What would it solve?
+      description: What you're trying to do, and what gets in the way today.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like?
+    validations:
+      required: true
+  - type: textarea
+    id: anything-else
+    attributes:
+      label: Anything else
+      description: Other ways you've thought of, or how other apps do it.

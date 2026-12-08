@@ -14,6 +14,7 @@ import { formatRelativeTime } from "@/lib/community/text"
 import type { FeedbackInboxKind } from "@/lib/community/types"
 import { notifyFailure, notifySuccess } from "@/lib/notify"
 import { describeBrowser, describeSightings, feedbackPath, feedbackSections } from "@/lib/support/feedback-email"
+import { githubIssueUrl } from "@/lib/support/github-issue"
 import { cn } from "@/lib/utils"
 
 const asText = (value: unknown) => (typeof value === "string" && value.trim() ? value.trim() : null)
@@ -151,6 +152,12 @@ function FeedbackCard({ view }: { view: FeedbackView }) {
           <Copy />
           Copy all
         </Button>
+        <Button size="sm" variant="ghost" asChild>
+          <a href={githubIssueUrl(feedback)} target="_blank" rel="noopener noreferrer">
+            <ExternalLink />
+            Post on GitHub
+          </a>
+        </Button>
         {path?.startsWith("/") ? (
           <Button size="sm" variant="ghost" asChild>
             <Link href={path}>
@@ -198,7 +205,9 @@ const EMPTY: Record<FeedbackInboxKind, Record<"open" | "done", { title: string; 
 }
 
 // Settings → Inbox: problem reports from the account menu, newest first, and errors the app ran into in
-// the circle's browsers, most recently seen first. Only the owner and co-owners see it.
+// the circle's browsers, most recently seen first. Only the owner and co-owners see it. Post on GitHub
+// opens a public issue on Ascrivia's project, filled in without who or where (lib/support/github-issue.ts),
+// for the owner to check and submit themselves.
 export function FeedbackInbox({
   kind,
   onKindChange,
@@ -238,6 +247,10 @@ export function FeedbackInbox({
           ]}
         />
       </div>
+      <p className="text-xs text-muted-foreground">
+        A problem in Ascrivia itself? <span className="font-medium text-foreground">Post on GitHub</span> opens a public issue for Ascrivia’s makers with the words, the
+        version, the browser and the errors filled in, without names, emails or the circle’s address. Anyone can read it, so check it before you submit.
+      </p>
       {list.error ? <p className="text-sm text-destructive-text">{list.error.message}</p> : null}
       {list.loaded && list.items.length === 0 ? (
         <EmptyNote

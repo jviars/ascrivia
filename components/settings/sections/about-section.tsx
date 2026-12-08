@@ -98,7 +98,7 @@ export default function AboutSection() {
       </SettingsSection>
 
       <SettingsSection title="Help">
-        <SettingRow label="Report a problem" description="It goes to this circle’s owner and co-owners, and nobody else.">
+        <SettingRow label="Report a problem" description="It goes to this circle’s owner and co-owners. Once it’s sent, you can also post it on GitHub, where anyone can read it.">
           <Button variant="outline" className="min-h-11" onClick={() => setReporting(true)}>
             Report a problem…
           </Button>

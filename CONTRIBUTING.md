@@ -38,8 +38,10 @@ is licensed under the same terms.
 
 ## Reporting bugs
 
-Bugs and ideas: [open an issue](https://github.com/jviars/ascrivia/issues/new). Say what you were
-doing, what you saw, and which version your circle runs (**Settings → About**).
+Bugs and ideas: [open an issue](https://github.com/jviars/ascrivia/issues/new/choose) and choose
+**Bug report** or **Feature request**. For a bug, say what you were doing, what you saw, and which
+version your circle runs (**Settings → About**). In a circle, **Report a problem** and **Settings →
+Inbox** can fill the bug form in for you.
 
 Security problems: please don't open a public issue. On GitHub, open this repository's
 **Security** tab and choose **Report a vulnerability**.

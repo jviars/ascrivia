@@ -1,0 +1,54 @@
+name: Bug report
+description: Something in Ascrivia isn't working the way it should.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for telling us. Anyone can read this page, so leave out anything private: names, email addresses, your circle's address and your writing.
+        Something only your circle's owner can fix (an invite, a lost account)? Use **Report a problem** in the account menu instead: it goes to them, not here.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      placeholder: I pressed Save and the chapter I was writing went blank.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect to happen?
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we make it happen?
+      description: The steps, if you know them.
+      placeholder: |
+        1. Open a chapter
+        2. Press Save
+  - type: input
+    id: version
+    attributes:
+      label: Ascrivia version
+      description: In **Settings → About**.
+      placeholder: "0.1.2"
+  - type: dropdown
+    id: host
+    attributes:
+      label: Where does the circle run?
+      options:
+        - Railway
+        - Docker
+        - Somewhere else
+        - I don't know
+  - type: input
+    id: browser
+    attributes:
+      label: Browser and system
+      placeholder: Safari 18 on iOS 18.2
+  - type: textarea
+    id: errors
+    attributes:
+      label: Errors
+      description: Any errors the app showed, with their stacks. Leave out your circle's address.
+      render: text

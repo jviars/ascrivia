@@ -1,13 +1,14 @@
 "use client"
 
 import { useEffect, useRef, useState } from "react"
-import { CheckCircle2 } from "lucide-react"
+import { CheckCircle2, ExternalLink } from "lucide-react"
 import { useSession } from "@/components/account/session-provider"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Textarea } from "@/components/ui/textarea"
 import { getAuth } from "@/lib/cloud/client"
 import { FEEDBACK_MESSAGE_MAX, type FeedbackRequest, type FeedbackResponse } from "@/lib/support/feedback"
+import { githubIssueUrl } from "@/lib/support/github-issue"
 import { collectReportContext } from "@/lib/support/report-context"
 
 const COULD_NOT_SEND = "We couldn't send that just now. Check your connection and try again."
@@ -21,11 +22,16 @@ const COPY = {
   send: "Send report",
   thanks: "Thanks for telling us",
   thanksDetail: "Your report is on its way to the circle’s owner. If they have a question, they’ll be in touch.",
+  github: "Also post it publicly on GitHub",
+  githubDetail:
+    "If it looks like a problem in Ascrivia itself, its makers hear about it on GitHub. Anyone can read what’s posted there. GitHub opens with your words, the app’s version, your browser and any errors filled in, without names, emails or the circle’s address. Check it, then sign in to GitHub and submit it yourself.",
 }
 
 // "Report a problem" from the account menu. The writer says it in their own words; where they were, the
 // time, and their device go along quietly (lib/support/report-context.ts), so nobody has to ask. It
-// reaches the circle's owner and co-owners (Settings → Inbox), never anyone outside the circle.
+// reaches the circle's owner and co-owners (Settings → Inbox). Once it's sent, the writer can also open it
+// as a public GitHub issue (lib/support/github-issue.ts) to check and submit themselves; nothing goes
+// there unless they do.
 export function FeedbackDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
   const { user } = useSession()
   const copy = COPY
@@ -33,6 +39,7 @@ export function FeedbackDialog({ open, onOpenChange }: { open: boolean; onOpenCh
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [sent, setSent] = useState(false)
+  const [githubUrl, setGithubUrl] = useState<string | null>(null)
   const openedAt = useRef<string | null>(null)
 
   useEffect(() => {
@@ -68,6 +75,7 @@ export function FeedbackDialog({ open, onOpenChange }: { open: boolean; onOpenCh
         setError(result?.message ?? COULD_NOT_SEND)
         return
       }
+      setGithubUrl(githubIssueUrl({ kind: "problem", message: text, details: body.details }))
       setSent(true)
       setMessage("")
     } catch {
@@ -89,7 +97,16 @@ export function FeedbackDialog({ open, onOpenChange }: { open: boolean; onOpenCh
               <DialogTitle>{copy.thanks}</DialogTitle>
               <DialogDescription>{copy.thanksDetail}</DialogDescription>
             </DialogHeader>
-            <DialogFooter>
+            {githubUrl ? <p className="rounded-xl bg-muted/60 px-3.5 py-2.5 text-xs text-muted-foreground">{copy.githubDetail}</p> : null}
+            <DialogFooter className="gap-2 sm:gap-0">
+              {githubUrl ? (
+                <Button variant="outline" asChild>
+                  <a href={githubUrl} target="_blank" rel="noopener noreferrer">
+                    {copy.github}
+                    <ExternalLink aria-hidden="true" />
+                  </a>
+                </Button>
+              ) : null}
               <Button onClick={() => onOpenChange(false)}>Done</Button>
             </DialogFooter>
           </>

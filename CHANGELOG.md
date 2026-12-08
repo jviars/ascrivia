@@ -10,9 +10,8 @@ All notable changes to this project will be documented in this file.
 - Shelves of your own, for any book from any source: Research for book 2, Comfort reads. Only you see them.
 - Edit your own uploads' title, author, genres and cover. An EPUB's own cover comes with it.
 - Share an upload with everyone in the circle, once you say you wrote it, it's in the public domain or you're allowed to. The circle's owners can take a shared book down.
-
-### Fixed
-- A picture picked and then cancelled (a cover, an avatar, a banner, a moodboard image) no longer stays stored for good: once it's a week old and nothing in the circle uses it, the housekeeping deletes it, giving the writer back the room.
+- Report a problem can also post the report on Ascrivia's GitHub once it has gone to the circle's owners, and Settings → Inbox has **Post on GitHub** on each problem and error. GitHub opens with the words, the version, the browser and any errors filled in, without names, emails, ids or the circle's address, for the person to check and submit themselves; the circle never posts anything on its own.
+- Bug report and feature request forms on GitHub, and **Request a feature** opens the feature request form.
 
 ### Changed
 - Library → Your books and Library → Classics are now part of the one Library; their old addresses open it with that source chosen.
@@ -30,6 +29,7 @@ All notable changes to this project will be documented in this file.
 - Error reports from people not signed in no longer email the owners, and only so many are kept.
 
 ### Fixed
+- A picture picked and then cancelled (a cover, an avatar, a banner, a moodboard image) no longer stays stored for good: once it's a week old and nothing in the circle uses it, the housekeeping deletes it, giving the writer back the room.
 - A page a co-writer just added kept its text only if you didn't type in the moment before it reached you; now it always does.
 - Two servers moving files into the bucket at once (during a redeploy) could lose a file. Now nothing is lost, and a file deleted on its way leaves nothing behind.
 - A bucket that refuses a file (its keys were reset on Railway, say) keeps the file in the database until the bucket works again, picks up its new keys by itself, and Settings → Usage → Storage says what's wrong with a button to check it.

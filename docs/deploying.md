@@ -299,7 +299,7 @@ link to copy and send by text instead, and nothing pretends to email. With email
 - email an invite link (an **Email it** button appears next to **Copy** in Settings → People),
 - email password reset links to anyone who asks for one,
 - and email the owners the problems friends report and the errors their browsers hit (they are kept in
-  **Settings → Inbox** either way, and never leave the circle).
+  **Settings → Inbox** either way, and leave the circle only if someone posts one on GitHub themselves).
 
 **Why not Gmail?** Railway blocks outgoing mail servers (SMTP) on its trial, Free and Hobby plans, so a
 mailbox can't send from there. Ascrivia sends through [Resend](https://resend.com)'s web API, which
@@ -765,5 +765,9 @@ like, to Docker on your own computer or any server.
 | Usage says **Connect Railway again** | Railway stopped accepting the connection (it was removed there, or expired). Press the button again. |
 | You don't know what version is running | `https://your-address/api/health`, or Settings → About. |
 
-To report a bug, open an [issue](https://github.com/jviars/ascrivia/issues) and leave out anything
-private.
+To report a bug or ask for a feature, [open an issue](https://github.com/jviars/ascrivia/issues/new/choose)
+and leave out anything private: anyone can read it. From a circle, **Report a problem** in the account
+menu offers to post the report on GitHub once it has gone to the owners, and **Settings → Inbox** has
+**Post on GitHub** on each problem and error. Both open GitHub's bug form with the words, the version,
+the browser and any errors filled in, without names, emails or the circle's address, to check and
+submit yourself. The circle never posts anything on its own.
