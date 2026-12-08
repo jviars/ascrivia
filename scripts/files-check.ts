@@ -2,8 +2,8 @@
 // buckets are named in the host, not the path), making the bucket on Railway by itself (the bucket is found or
 // made, checked and its keys kept sealed; not on Railway, not connected, Railway refusing, keys not given out
 // yet, waiting before trying again, a circle restored into another project), backups copying the bucket's
-// files and getting one back, and the books writers add to read (what a file is, an EPUB's text cleaned, only
-// ever the owner's, the limits) with an EPUB read the way the browser reads it.
+// files and getting one back, and the books writers add to read (what a file is, an EPUB's text cleaned, the
+// owner's until they share it with the circle, the limits) with an EPUB read the way the browser reads it.
 // Run with `npm run test:files`.
 
 import assert from "node:assert/strict"
@@ -16,7 +16,8 @@ import { backUpFiles, fileBackupKey, recoverFile, type BackupFileSource } from "
 import { S3Client, signRequest, type S3Config, type S3Send } from "../lib/server/backups/s3"
 import { bucketConfig, environmentBucket, fileStorageView, FILE_STORAGE_ID, RETRY_MS, setUpFileStorage, type SetUpDeps } from "../lib/server/files"
 import type { OutboundOptions, OutboundResponse } from "../lib/server/outbound"
-import { addOwnBook, bookFormatOf, cleanReaderBook, deleteOwnBook, listOwnBooks, MAX_BOOK_BYTES, MAX_DATABASE_BOOK_BYTES, ownBookFile, titleFromFileName } from "../lib/server/own-books"
+import { setLibraryEntry } from "../lib/server/library"
+import { addOwnBook, bookFormatOf, cleanReaderBook, deleteOwnBook, listOwnBooks, listSharedBooks, MAX_BOOK_BYTES, MAX_DATABASE_BOOK_BYTES, ownBookFile, titleFromFileName, updateOwnBook } from "../lib/server/own-books"
 import { deriveSecret } from "../lib/server/stack"
 
 const results: { name: string; error?: string }[] = []
@@ -133,7 +134,10 @@ const credentialsFor = (config: S3Config) => () => [{ endpoint: `${config.endpoi
 const PDF = Buffer.from("%PDF-1.7\n1 0 obj << /Type /Catalog >> endobj\ntrailer << /Root 1 0 R >>\n%%EOF\n")
 const ZIP = Buffer.from([0x50, 0x4b, 0x03, 0x04, 0x14, 0x00, 0x00, 0x00])
 
-async function epubFile(options: { nav?: boolean; ncx?: boolean; lockChapters?: boolean; fontsOnly?: boolean } = {}): Promise<Blob> {
+// A tiny PNG, for a cover.
+const PNG = Buffer.from("89504e470d0a1a0a0000000d4948445200000001000000010806000000", "hex")
+
+async function epubFile(options: { nav?: boolean; ncx?: boolean; lockChapters?: boolean; fontsOnly?: boolean; cover?: "epub3" | "epub2" } = {}): Promise<Blob> {
   const zip = new JSZip()
   zip.file("mimetype", "application/epub+zip")
   zip.file("META-INF/container.xml", `<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>`)
@@ -143,10 +147,12 @@ async function epubFile(options: { nav?: boolean; ncx?: boolean; lockChapters?: 
     `<item id="blank" href="text/blank.xhtml" media-type="application/xhtml+xml"/>`,
     options.nav === false ? "" : `<item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>`,
     options.ncx ? `<item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/>` : "",
+    options.cover ? `<item id="art" href="images/front.png" media-type="image/png"${options.cover === "epub3" ? ' properties="cover-image"' : ""}/>` : "",
   ].join("")
+  if (options.cover) zip.file("OEBPS/images/front.png", PNG)
   zip.file(
     "OEBPS/content.opf",
-    `<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>The  Lighthouse</dc:title><dc:creator>Ada Wren</dc:creator><dc:creator>Sam Holt</dc:creator></metadata><manifest>${manifest}</manifest><spine${options.ncx ? ' toc="ncx"' : ""}><itemref idref="nav"/><itemref idref="c1"/><itemref idref="blank"/><itemref idref="c2"/></spine></package>`,
+    `<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>The  Lighthouse</dc:title><dc:creator>Ada Wren</dc:creator><dc:creator>Sam Holt</dc:creator>${options.cover === "epub2" ? '<meta name="cover" content="art"/>' : ""}</metadata><manifest>${manifest}</manifest><spine${options.ncx ? ' toc="ncx"' : ""}><itemref idref="nav"/><itemref idref="c1"/><itemref idref="blank"/><itemref idref="c2"/></spine></package>`,
   )
   const page = (body: string) => `<?xml version="1.0" encoding="UTF-8"?><html xmlns="http://www.w3.org/1999/xhtml"><head><title>x</title><script>alert(1)</script></head><body>${body}</body></html>`
   zip.file("OEBPS/text/one.xhtml", page(`<h1>One</h1><p onclick="steal()">It was <em>night</em>. <a href="two%20words.xhtml#start">Next</a> <a href="https://example.com/">site</a></p><img src="../images/a.png"/><script>alert(2)</script>`))
@@ -430,6 +436,53 @@ async function main() {
     assert.equal((await db.find("media", { ownerId: "usr_a" })).length, 1, "its files go with it")
   })
 
+  await test("a book is shared with the circle only when its owner says they may, and never with anyone blocked", async () => {
+    const db = createMemoryDb()
+    for (const [id, displayName] of [["usr_a", "Ada"], ["usr_b", "Bo"], ["usr_c", "Cy"]]) await db.put("users", { id, displayName })
+    const mine = { db, userId: "usr_a", hasBucket: true }
+    const theirs = { db, userId: "usr_b" }
+    const book = await addOwnBook(mine, { file: new Blob([PDF]), fileName: "light-keepers.pdf", title: "Instructions to Light-Keepers", author: "" })
+    assert.deepEqual([book.shared, book.mine, book.genres, book.coverId], [false, true, [], null])
+    assert.deepEqual(await listSharedBooks(theirs), [])
+
+    await assert.rejects(updateOwnBook(mine, book.id, { shared: true }), /say that you wrote it/)
+    const shared = await updateOwnBook(mine, book.id, { shared: true, rights: true, title: "  Instructions  to Light-Keepers, 1881 ", genres: ["Research", "research", " Lighthouses "] })
+    assert.deepEqual([shared?.shared, shared?.title, shared?.genres], [true, "Instructions to Light-Keepers, 1881", ["Research", "Lighthouses"]])
+    assert.ok(shared?.sharedAt)
+    const seen = await listSharedBooks(theirs)
+    assert.deepEqual(seen.map((entry) => [entry.id, entry.mine, entry.ownerName]), [[book.id, false, "Ada"]])
+    assert.deepEqual(await listSharedBooks(mine), [], "their own aren't listed twice")
+    assert.equal((await ownBookFile(theirs, book.id, "file"))?.blob.type, "application/pdf")
+    assert.equal(await updateOwnBook(theirs, book.id, { title: "Mine now" }), null, "only its owner changes it")
+    assert.equal(await deleteOwnBook(theirs, book.id), false)
+
+    await db.put("blocks", { id: "usr_a:usr_c", blockerId: "usr_a", blockedId: "usr_c", createdAt: "" })
+    assert.deepEqual(await listSharedBooks({ db, userId: "usr_c" }), [])
+    assert.equal(await ownBookFile({ db, userId: "usr_c" }, book.id, "file"), null)
+
+    await assert.rejects(updateOwnBook(mine, book.id, { title: "  " }), /Give the book a title/)
+    await assert.rejects(updateOwnBook(mine, book.id, { genres: ["a", "b", "c", "d", "e", "f", "g"] }), /up to 6 genres/)
+    await assert.rejects(updateOwnBook(mine, book.id, { coverId: "img_nothere" }), /cover didn’t arrive/)
+    await db.put("media", { id: "img_bos", ownerId: "usr_b", blob: new Blob([PNG], { type: "image/png" }), mime: "image/png", width: 1, height: 1, createdAt: "" })
+    await assert.rejects(updateOwnBook(mine, book.id, { coverId: "img_bos" }), /cover didn’t arrive/, "not someone else's picture")
+    await db.put("media", { id: "img_adas", ownerId: "usr_a", blob: new Blob([PNG], { type: "image/png" }), mime: "image/png", width: 1, height: 1, createdAt: "" })
+    assert.equal((await updateOwnBook(mine, book.id, { coverId: "img_adas" }))?.coverId, "img_adas")
+
+    // The circle's owner can stop sharing it, and do nothing else.
+    assert.equal(await updateOwnBook({ ...theirs, canTakeDown: true }, book.id, { title: "x" }), null)
+    assert.equal((await updateOwnBook({ ...theirs, canTakeDown: true }, book.id, { shared: false }))?.shared, false)
+    assert.deepEqual(await listSharedBooks(theirs), [])
+    assert.equal(await ownBookFile(theirs, book.id, "file"), null)
+    assert.equal((await listOwnBooks(mine))[0].title, "Instructions to Light-Keepers, 1881", "its owner keeps it")
+
+    // Gone for good: its cover and the shelves it was on go with it.
+    await updateOwnBook(mine, book.id, { shared: true, rights: true })
+    await setLibraryEntry(theirs, { book: `own:${book.id}`, status: "want" })
+    assert.equal(await deleteOwnBook(mine, book.id), true)
+    assert.equal(await db.get("media", "img_adas"), null)
+    assert.deepEqual(await db.find("libraryEntries", {}), [])
+  })
+
   await test("only an EPUB or a PDF, within the size the circle takes", async () => {
     const db = createMemoryDb()
     const deps = { db, userId: "usr_a", hasBucket: false }
@@ -459,6 +512,15 @@ async function main() {
       assert.match(book.chapters[0].html, /href="https:\/\/example.com\/"/)
       const cleaned = cleanReaderBook(book, "fallback")
       assert.doesNotMatch(cleaned.chapters.map((chapter) => chapter.html).join(""), /script|onclick|<img/)
+    })
+
+    await test("an EPUB's cover comes with it, whether EPUB 3 marks it or EPUB 2's metadata names it", async () => {
+      for (const kind of ["epub3", "epub2"] as const) {
+        const { cover } = await readEpub(await epubFile({ cover: kind }), "x")
+        assert.equal(cover?.type, "image/png", kind)
+        assert.equal(cover?.size, PNG.length, kind)
+      }
+      assert.equal((await readEpub(await epubFile(), "x")).cover, null)
     })
 
     await test("an EPUB 2 book's names come from its NCX, and a chapter's own heading names one the contents don't", async () => {

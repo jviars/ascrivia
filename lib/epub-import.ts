@@ -1,13 +1,16 @@
 // Reads an EPUB in the writer's browser into what Ascrivia's e-reader opens: its title, author and chapters
 // in reading order, each with its name from the book's contents. The server cleans every chapter's HTML
 // again before keeping it (cleanReaderBook in lib/server/own-books.ts), so this only has to find the text.
-// Pictures aren't kept: the reader shows words.
+// Pictures in the text aren't kept (the reader shows words), but the book's cover is, for the Library.
 
 import JSZip from "jszip"
 import type { OwnBookText } from "./own-books"
 
 const DRM = "That EPUB is locked to the shop or app it came from (DRM), so Ascrivia can’t open it."
 const XHTML = /^(application\/xhtml\+xml|text\/html)$/
+const IMAGE = /^image\/(jpeg|png|gif|webp)$/
+// A cover bigger than this isn't one worth showing on a shelf.
+const MAX_COVER_BYTES = 10 * 1024 * 1024
 // A chapter bigger than this is someone's whole book in one file, or not a book: plenty either way.
 const MAX_CHAPTER_CHARS = 8_000_000
 
@@ -84,7 +87,17 @@ function chapterHtml(text: string): { html: string; heading: string } {
 }
 
 /** The book in an EPUB file, or an Error saying why it can't be read. */
-export async function readEpub(file: Blob, fallbackTitle: string): Promise<OwnBookText> {
+/** The book's cover picture: the one EPUB 3 marks, else the one EPUB 2's metadata names. */
+async function coverOf(zip: JSZip, opfPath: string, opf: Document, manifest: Map<string, { href: string; type: string; properties: string }>): Promise<Blob | null> {
+  const named2 = named(opf, "meta").find((meta) => meta.getAttribute("name") === "cover")?.getAttribute("content") ?? ""
+  const item = [...manifest.values()].find((entry) => entry.properties.split(/\s+/).includes("cover-image")) ?? manifest.get(named2)
+  if (!item || !IMAGE.test(item.type)) return null
+  const entry = zip.file(resolve(opfPath, item.href))
+  const bytes = entry ? await entry.async("uint8array").catch(() => null) : null
+  return bytes && bytes.length > 0 && bytes.length <= MAX_COVER_BYTES ? new Blob([bytes as BlobPart], { type: item.type }) : null
+}
+
+export async function readEpub(file: Blob, fallbackTitle: string): Promise<OwnBookText & { cover: Blob | null }> {
   let zip: JSZip
   try {
     zip = await JSZip.loadAsync(await file.arrayBuffer())
@@ -120,5 +133,10 @@ export async function readEpub(file: Blob, fallbackTitle: string): Promise<OwnBo
     if (html.trim()) chapters.push({ title: titles.get(path) || heading, html })
   }
   if (chapters.length === 0) throw new Error("Ascrivia couldn’t find any text in that EPUB.")
-  return { title: textOf(named(opf, "title")[0]) || fallbackTitle, author: named(opf, "creator").map(textOf).filter(Boolean).join(", "), chapters }
+  return {
+    title: textOf(named(opf, "title")[0]) || fallbackTitle,
+    author: named(opf, "creator").map(textOf).filter(Boolean).join(", "),
+    chapters,
+    cover: await coverOf(zip, opfHref, opf, manifest),
+  }
 }

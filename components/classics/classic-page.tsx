@@ -1,13 +1,15 @@
 "use client"
 
 // A classic's page: the book, where its edition comes from, and the reader. The text is a static file
-// (lib/classics), fetched when the reader opens it; where the reader got to stays on their device.
+// (lib/classics), fetched when the reader opens it; where the reader got to stays on their device and,
+// signed in, in their Library (components/library/use-library-place.ts). ?read=1 opens the reader.
 
-import { useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { BookOpen, ExternalLink } from "lucide-react"
 import { ClassicCover } from "@/components/classics/classic-card"
 import { Panel } from "@/components/community/community-shell"
 import { EReader } from "@/components/e-reader"
+import { openOnArrival, useLibraryPlace } from "@/components/library/use-library-place"
 import { Button } from "@/components/ui/button"
 import { classicBookUrl, type ClassicDetails, type ClassicSummary } from "@/lib/classics/catalog"
 import { notifyFailure } from "@/lib/notify"
@@ -31,6 +33,8 @@ export function ClassicPage({ classic, details }: { classic: ClassicSummary; det
   const [opening, setOpening] = useState(false)
   const [reading, setReading] = useState(false)
   const [allContents, setAllContents] = useState(false)
+  const library = useLibraryPlace(`classic:${classic.id}`)
+  const startedRef = useRef(false)
 
   const startReading = async () => {
     if (book) {
@@ -49,6 +53,13 @@ export function ClassicPage({ classic, details }: { classic: ClassicSummary; det
       setOpening(false)
     }
   }
+
+  // "Continue reading" in the Library comes here with ?read=1.
+  useEffect(() => {
+    if (startedRef.current) return
+    startedRef.current = true
+    if (openOnArrival()) void startReading()
+  })
 
   const contents = allContents ? details.contents : details.contents.slice(0, CONTENTS_AT_FIRST)
   const chapterWord = classic.chapterCount === 1 ? "chapter" : "chapters"
@@ -85,7 +96,7 @@ export function ClassicPage({ classic, details }: { classic: ClassicSummary; det
             <div className="flex flex-wrap items-center gap-3">
               <Button size="lg" disabled={opening} onClick={() => void startReading()}>
                 <BookOpen />
-                {opening ? "Opening…" : "Start reading"}
+                {opening ? "Opening…" : library.entry?.fraction ? "Continue reading" : "Start reading"}
               </Button>
               <span className="text-sm text-muted-foreground">Free to read, no account needed.</span>
             </div>
@@ -150,7 +161,7 @@ export function ClassicPage({ classic, details }: { classic: ClassicSummary; det
         </div>
       </div>
       {/* Outside the spaced column above, whose margins would push the full-screen reader down. */}
-      {reading && book ? <EReader book={book} progressKey={`classic:${classic.id}`} onClose={() => setReading(false)} /> : null}
+      {reading && book ? <EReader book={book} progressKey={`classic:${classic.id}`} library={library} onClose={() => setReading(false)} /> : null}
     </>
   )
 }

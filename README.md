@@ -239,7 +239,9 @@ note across the top of every page.
 
 **The shelf.** Publish a finished book or chapter to the circle's Library as a whole book, an
 excerpt or unlisted, with hearts, notes and follows. Following a book brings its new chapters from
-Lucy. The Library also holds 58 public-domain classics to read.
+Lucy. The Library also holds 58 public-domain classics, and the EPUBs and PDFs each reader adds, kept
+to themselves or shared with the circle. Search, filter and sort it all in one place, put books on
+shelves of your own, and pick up where you left off on any device.
 
 **Keep going.** Word goals, challenges the circle runs together, a submissions tracker, a
 year in writing, and keepsakes for showing up. Lucy brings them, and the news, to the writer.

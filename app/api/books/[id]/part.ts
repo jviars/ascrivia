@@ -1,4 +1,5 @@
-// What /api/books/[id]/file and /text share: the signed-in writer's own book, or a 404 for anyone else's.
+// What /api/books/[id]/file and /text share: a book the signed-in writer may read (theirs, or one shared
+// with the circle), or a 404.
 
 import { notReady, refuse, requireMember, STARTING } from "@/lib/server/access-routes"
 import { getServerDb } from "@/lib/server/db"
@@ -12,7 +13,7 @@ export async function bookPart(request: Request, { params }: { params: Promise<{
     if (who instanceof Response) return who
     const { id } = await params
     const found = await ownBookFile({ db: getServerDb(), userId: who.userId }, id, part)
-    if (!found) return refuse(404, "That book isn’t on your shelf any more.")
+    if (!found) return refuse(404, "That book isn’t in the Library any more.")
     const name = `${found.book.title.replace(/[^\p{L}\p{N} .,'()-]+/gu, "").trim() || "book"}.${found.book.format}`
     return new Response(found.blob, {
       headers: {

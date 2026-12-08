@@ -1,19 +1,23 @@
-// Books writers upload to read: an EPUB or a PDF of their own, on a shelf only they see (Library → Your books).
+// Books writers upload to read: an EPUB or a PDF of their own, in their Library.
 // The file is kept the way images are (a "media" record, its bytes in the circle's bucket or the database:
 // lib/server/files.ts). An EPUB also keeps the text the e-reader opens, made from it in the writer's
 // browser (lib/epub-import.ts) and cleaned again here as every book the reader shows is (sanitizeReaderHtml).
-// A PDF is shown page by page as it is (components/pdf-reader.tsx). Nobody else can list or open them, the
-// circle's owner included: they're someone's own copy.
+// A PDF is shown page by page as it is (components/pdf-reader.tsx). A book is its uploader's alone (nobody
+// else can list or open it, the circle's owner included) until they share it with the circle, saying
+// they may: then everyone in the circle can read it, except anyone either of them has blocked, and the
+// circle's owner or a co-owner can stop sharing it.
 //
 // No "server-only" here, so the tests can reach it.
 
 import type { CloudDb, CloudRecord } from "../cloud/local-db"
 import { createId } from "../cloud/local-db"
 import { CommunityError } from "../community/api"
-import type { MediaRecord } from "../community/types"
+import type { MediaRecord, User } from "../community/types"
+import { OWN_BOOK_GENRES_MAX, type OwnBookChange } from "../own-books"
 import { READER_COVER_ID, sanitizeReaderHtml, type ReaderBook, type ReaderChapter } from "../reader-book"
 import { htmlToPlainText } from "../snapshot-utils"
 import type { OwnBookView } from "../own-books"
+import { forgetLibraryBook } from "./library"
 
 export type { OwnBookView }
 
@@ -30,6 +34,7 @@ export const MAX_BOOKS = 200
 export const MAX_DATABASE_BOOK_BYTES = 100 * 1024 * 1024
 const MAX_CHAPTERS = 3_000
 const MAX_NAME = 300
+const MAX_GENRE = 40
 
 export interface OwnBookRecord extends CloudRecord {
   ownerId: string
@@ -42,6 +47,11 @@ export interface OwnBookRecord extends CloudRecord {
   bytes: number
   words: number
   createdAt: string
+  // Added after the first books: missing means none, not shared, a typeset cover.
+  genres?: string[]
+  coverId?: string | null
+  shared?: boolean
+  sharedAt?: string | null
 }
 
 export interface OwnBooksDeps {
@@ -54,14 +64,20 @@ export interface OwnBooksDeps {
 
 const invalid = (message: string) => new CommunityError("invalid", message)
 
-const view = (record: OwnBookRecord): OwnBookView => ({
+const view = (record: OwnBookRecord, viewerId: string, ownerName: string | null = null): OwnBookView => ({
   id: record.id,
   title: record.title,
   author: record.author,
   format: record.format,
   bytes: record.bytes,
   words: record.words,
+  genres: record.genres ?? [],
+  coverId: record.coverId ?? null,
+  shared: record.shared === true,
+  sharedAt: record.sharedAt ?? null,
   createdAt: record.createdAt,
+  mine: record.ownerId === viewerId,
+  ownerName: record.ownerId === viewerId ? null : ownerName,
 })
 
 /** What a file is, from its first bytes: a PDF, an EPUB (a zip), or neither. */
@@ -155,35 +171,114 @@ export async function addOwnBook(deps: OwnBooksDeps, input: AddBookInput): Promi
     createdAt: at,
   }
   await db.put("ownBooks", record)
-  return view(record)
+  return view(record, userId)
 }
 
-/** Their shelf, newest first. */
+const newestFirst = (left: OwnBookRecord, right: OwnBookRecord) => (left.createdAt < right.createdAt ? 1 : left.createdAt > right.createdAt ? -1 : 0)
+
+/** Their books, newest first. */
 export async function listOwnBooks(deps: Pick<OwnBooksDeps, "db" | "userId">): Promise<OwnBookView[]> {
   const records = await deps.db.find<OwnBookRecord>("ownBooks", { ownerId: deps.userId })
-  return records.sort((left, right) => (left.createdAt < right.createdAt ? 1 : left.createdAt > right.createdAt ? -1 : 0)).map(view)
+  return records.sort(newestFirst).map((record) => view(record, deps.userId))
 }
 
-/** One of their books, or null: someone else's is as good as not there. */
-async function mine(deps: Pick<OwnBooksDeps, "db" | "userId">, id: string): Promise<OwnBookRecord | null> {
-  const record = typeof id === "string" && id ? await deps.db.get<OwnBookRecord>("ownBooks", id) : null
-  return record && record.ownerId === deps.userId ? record : null
+async function blockedBetween(db: CloudDb, one: string, other: string): Promise<boolean> {
+  const [first, second] = await Promise.all([db.get("blocks", `${one}:${other}`), db.get("blocks", `${other}:${one}`)])
+  return Boolean(first || second)
+}
+
+/** The books others in the circle shared, newest shared first, leaving out anyone blocked either way. */
+export async function listSharedBooks(deps: Pick<OwnBooksDeps, "db" | "userId">): Promise<OwnBookView[]> {
+  const records = (await deps.db.find<OwnBookRecord>("ownBooks", { shared: true })).filter((record) => record.ownerId !== deps.userId)
+  const owners = [...new Set(records.map((record) => record.ownerId))]
+  const allowed = new Map<string, string>()
+  for (const ownerId of owners) {
+    const user = await deps.db.get<User>("users", ownerId)
+    if (user && !(await blockedBetween(deps.db, deps.userId, ownerId))) allowed.set(ownerId, user.displayName)
+  }
+  return records
+    .filter((record) => allowed.has(record.ownerId))
+    .sort((left, right) => ((left.sharedAt ?? "") < (right.sharedAt ?? "") ? 1 : -1))
+    .map((record) => view(record, deps.userId, allowed.get(record.ownerId) ?? null))
+}
+
+/** A book the reader may open: theirs, or one shared with the circle by someone neither has blocked. */
+export async function readableOwnBook(db: CloudDb, userId: string, id: string): Promise<OwnBookRecord | null> {
+  const record = typeof id === "string" && id ? await db.get<OwnBookRecord>("ownBooks", id) : null
+  if (!record) return null
+  if (record.ownerId === userId) return record
+  return record.shared === true && !(await blockedBetween(db, userId, record.ownerId)) ? record : null
 }
 
 /** A book's file as it was uploaded, or for an EPUB `text`, what the reader opens. */
 export async function ownBookFile(deps: Pick<OwnBooksDeps, "db" | "userId">, id: string, part: "file" | "text"): Promise<{ book: OwnBookView; blob: Blob } | null> {
-  const record = await mine(deps, id)
+  const record = await readableOwnBook(deps.db, deps.userId, id)
   const mediaId = record ? (part === "text" ? record.textId : record.fileId) : null
   if (!record || !mediaId) return null
   const media = await deps.db.get<MediaRecord>("media", mediaId)
-  return media ? { book: view(record), blob: media.blob } : null
+  return media ? { book: view(record, deps.userId), blob: media.blob } : null
 }
 
-/** Takes a book off their shelf, files and all. */
+const cleanGenres = (value: unknown): string[] => {
+  if (!Array.isArray(value)) throw invalid("Choose the book’s genres.")
+  const genres: string[] = []
+  for (const entry of value) {
+    const genre = cleanName(entry).slice(0, MAX_GENRE)
+    if (genre && !genres.some((known) => known.toLowerCase() === genre.toLowerCase())) genres.push(genre)
+  }
+  if (genres.length > OWN_BOOK_GENRES_MAX) throw invalid(`A book can have up to ${OWN_BOOK_GENRES_MAX} genres.`)
+  return genres
+}
+
+/**
+ * Changes one of their books: its name, author, genres and cover, and whether the circle can read it.
+ * Sharing needs `rights`: they say they wrote it, it's in the public domain, or they may share it. The
+ * circle's owner or a co-owner (`canTakeDown`) can stop sharing anyone's book, and change nothing else.
+ */
+export async function updateOwnBook(deps: Pick<OwnBooksDeps, "db" | "userId" | "now"> & { canTakeDown?: boolean }, id: string, input: OwnBookChange): Promise<OwnBookView | null> {
+  const record = typeof id === "string" && id ? await deps.db.get<OwnBookRecord>("ownBooks", id) : null
+  if (!record) return null
+  const at = (deps.now ?? (() => new Date()))().toISOString()
+  if (record.ownerId !== deps.userId) {
+    if (!deps.canTakeDown || record.shared !== true || input.shared !== false) return null
+    const next: OwnBookRecord = { ...record, shared: false, sharedAt: null }
+    await deps.db.put("ownBooks", next)
+    return view(next, deps.userId)
+  }
+  const next: OwnBookRecord = { ...record }
+  if (input.title !== undefined) {
+    next.title = cleanName(input.title)
+    if (!next.title) throw invalid("Give the book a title.")
+  }
+  if (input.author !== undefined) next.author = cleanName(input.author)
+  if (input.genres !== undefined) next.genres = cleanGenres(input.genres)
+  if (input.coverId !== undefined && input.coverId !== record.coverId) {
+    if (input.coverId !== null) {
+      const media = typeof input.coverId === "string" && /^img_[a-z0-9]+$/i.test(input.coverId) ? await deps.db.get<MediaRecord>("media", input.coverId) : null
+      if (!media || media.ownerId !== deps.userId) throw invalid("That cover didn’t arrive. Try adding it again.")
+    }
+    next.coverId = input.coverId
+  }
+  if (input.shared !== undefined) {
+    if (typeof input.shared !== "boolean") throw invalid("Choose who can see this book.")
+    if (input.shared && record.shared !== true && input.rights !== true) {
+      throw invalid("To share a book with the circle, say that you wrote it, it’s in the public domain, or you may share it.")
+    }
+    next.shared = input.shared
+    next.sharedAt = input.shared ? (record.shared === true ? (record.sharedAt ?? at) : at) : null
+  }
+  await deps.db.put("ownBooks", next)
+  // A cover it had before goes with it.
+  if (record.coverId && next.coverId !== record.coverId) await deps.db.delete("media", record.coverId)
+  return view(next, deps.userId)
+}
+
+/** Takes one of their books out of the Library, files and all, and off every reader's shelves. */
 export async function deleteOwnBook(deps: Pick<OwnBooksDeps, "db" | "userId">, id: string): Promise<boolean> {
-  const record = await mine(deps, id)
-  if (!record) return false
+  const record = typeof id === "string" && id ? await deps.db.get<OwnBookRecord>("ownBooks", id) : null
+  if (!record || record.ownerId !== deps.userId) return false
   await deps.db.delete("ownBooks", record.id)
-  for (const mediaId of [record.fileId, record.textId]) if (mediaId) await deps.db.delete("media", mediaId)
+  for (const mediaId of [record.fileId, record.textId, record.coverId]) if (mediaId) await deps.db.delete("media", mediaId)
+  await forgetLibraryBook(deps.db, `own:${record.id}`)
   return true
 }

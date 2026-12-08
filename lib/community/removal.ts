@@ -66,6 +66,7 @@ export async function deleteAccountData(kernel: ForumKernel, userId: string, opt
     await take("workNotes", { workId: work.id })
     await take("follows", { kind: "work", targetId: work.id })
     await take("bookReads", { workId: work.id })
+    await take("libraryEntries", { book: `work:${work.id}` })
   }
   removals.push(...deletesOf("published", works), ...deletesOf("unpublished", unpublished))
 
@@ -102,6 +103,9 @@ export async function deleteAccountData(kernel: ForumKernel, userId: string, opt
     ["follows", { userId }],
     ["follows", { kind: "writer", targetId: userId }],
     ["bookReads", { userId }],
+    // What they kept about the Library's books, and their shelves.
+    ["libraryEntries", { userId }],
+    ["shelves", { ownerId: userId }],
     ["siteRoles", { userId }],
     ["feedback", { userId }],
     // The owner's spare keys, if they had them.
@@ -143,7 +147,11 @@ export async function deleteAccountData(kernel: ForumKernel, userId: string, opt
 
   // Their images and the books they uploaded to read, bytes and all.
   for (const media of await db.find<CloudRecord>("media", { ownerId: userId })) await db.delete("media", media.id)
-  for (const book of await db.find<CloudRecord>("ownBooks", { ownerId: userId })) await db.delete("ownBooks", book.id)
+  for (const book of await db.find<CloudRecord>("ownBooks", { ownerId: userId })) {
+    // Off the shelves of anyone they shared it with.
+    for (const entry of await db.find<CloudRecord>("libraryEntries", { book: `own:${book.id}` })) await db.delete("libraryEntries", entry.id)
+    await db.delete("ownBooks", book.id)
+  }
 
   await db.delete("users", userId)
   return { projectIds: projects.map((record) => record.id) }
@@ -156,6 +164,7 @@ export async function forgetBook(db: CloudDb, workId: string): Promise<void> {
     ["workNotes", { workId }],
     ["follows", { kind: "work", targetId: workId }],
     ["bookReads", { workId }],
+    ["libraryEntries", { book: `work:${workId}` }],
   ] as const) {
     for (;;) {
       const page = await db.query<CloudRecord>(collection, { where, limit: 500 })

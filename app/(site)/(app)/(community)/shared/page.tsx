@@ -16,8 +16,8 @@ export default function SharedWithMePage() {
 
   return (
     <div>
-      <PageHeader title="Library" description="Manuscripts friends in the circle trusted you with, books the writers here have published, and the classics." />
-      <LibraryTabs sharedCount={data?.length} />
+      <PageHeader title="Library" description="Manuscripts writers in the circle asked you to read. Your notes go only to the writer." />
+      <LibraryTabs active="shared" sharedCount={data?.length} />
       {data && data.length > 0 ? (
         <p className="-mt-2 mb-6 text-[15px] text-muted-foreground">
           These are drafts. Be kind, be specific, and say what you loved as well as what snagged. You read the latest saved version, so come back as it grows.

@@ -1,6 +1,6 @@
-// The browser's side of Library → Your books: the books a writer uploaded to read (an EPUB or a PDF), only
-// theirs. The server keeps them (lib/server/own-books.ts, app/api/books). Errors come back as AuthError with
-// the server's words.
+// The browser's side of the books writers upload to read (an EPUB or a PDF): only theirs, unless they
+// share one with the circle. The server keeps them (lib/server/own-books.ts, app/api/books). Errors come
+// back as AuthError with the server's words.
 
 import { AuthError } from "./auth/types"
 import { send } from "./auth/circle-access"
@@ -15,8 +15,19 @@ export interface OwnBookView {
   bytes: number
   // An EPUB's; a PDF's aren't counted.
   words: number
+  genres: string[]
+  // An image ("img_…", shown from /api/media), or null for a typeset cover.
+  coverId: string | null
+  // Whether everyone in the circle can find and read it, and since when.
+  shared: boolean
+  sharedAt: string | null
   createdAt: string
+  // Whether the one asking added it; if not, who did.
+  mine: boolean
+  ownerName: string | null
 }
+
+export const OWN_BOOK_GENRES_MAX = 6
 
 // An EPUB's text as the browser read it (lib/epub-import.ts). The server cleans it into what the reader opens.
 export interface OwnBookText {
@@ -27,7 +38,22 @@ export interface OwnBookText {
 
 export const OWN_BOOK_ACCEPT = ".epub,.pdf,application/epub+zip,application/pdf"
 
-export const listOwnBooks = () => send<{ books: OwnBookView[]; maxBytes: number }>("/api/books", { method: "GET", signedIn: true })
+// Theirs, and the ones others in the circle shared.
+export const listOwnBooks = () => send<{ books: OwnBookView[]; shared: OwnBookView[]; maxBytes: number; canTakeDown: boolean }>("/api/books", { method: "GET", signedIn: true })
+
+export interface OwnBookChange {
+  title?: string
+  author?: string
+  genres?: string[]
+  coverId?: string | null
+  shared?: boolean
+  // Sharing asks them to say they may: they wrote it, it's in the public domain, or they have leave.
+  rights?: boolean
+}
+
+/** Changes one of their books, or (for the circle's owner) stops sharing someone else's. */
+export const updateOwnBook = (id: string, change: OwnBookChange) =>
+  send<{ book: OwnBookView }>(`/api/books/${encodeURIComponent(id)}`, { method: "PUT", signedIn: true, body: change }).then((reply) => reply.book)
 
 export const deleteOwnBook = (id: string) => send<Record<string, never>>(`/api/books/${encodeURIComponent(id)}`, { method: "DELETE", signedIn: true })
 

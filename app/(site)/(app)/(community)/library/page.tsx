@@ -1,22 +1,609 @@
 "use client"
 
-import { Suspense, useState } from "react"
+// The Library: every book a reader can read here, in one place. That's what the circle has published,
+// the classics, the EPUBs and PDFs they added (and the ones others shared with the circle), and the
+// books by people they follow.
+// - The tabs show the ones they're reading, want to read or have finished.
+// - The filters narrow it by where a book is from, its format, its genre or a shelf of their own.
+// - The ⋯ on each card opens the book's details (components/library/book-sheet.tsx).
+// ?tab= picks a tab; ?from= (yours, classics, circle, following) picks where books come from.
+
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react"
 import Link from "next/link"
 import { useSearchParams } from "next/navigation"
-import { Library } from "lucide-react"
+import { BookOpen, Library, Lock, MoreHorizontal, Pencil, Plus, Search, SlidersHorizontal, Trash2, Upload } from "lucide-react"
 import { BookCard, BookGrid } from "@/components/community/book-card"
 import { EmptyNote, PageHeader } from "@/components/community/community-shell"
-import { UserAvatar } from "@/components/community/user-avatar"
 import { LibraryTabs } from "@/components/community/library-tabs"
-import { useCircleName } from "@/hooks/use-circle"
+import { uploadImage } from "@/components/community/image-upload"
+import { UserAvatar } from "@/components/community/user-avatar"
+import { EReader } from "@/components/e-reader"
+import { BookSheet } from "@/components/library/book-sheet"
+import { LibraryCover } from "@/components/library/library-cover"
+import { useLibraryPlace } from "@/components/library/use-library-place"
+import { PdfReader } from "@/components/pdf-reader"
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog"
+import { Button } from "@/components/ui/button"
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { Input } from "@/components/ui/input"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { formatBytes } from "@/components/usage/format"
 import { useCloudQuery } from "@/hooks/use-cloud-query"
+import { rankClassics } from "@/lib/classics/catalog"
 import { getCommunity } from "@/lib/cloud/client"
-import { countGenres } from "@/lib/community/genres"
 import { formatRelativeTime } from "@/lib/community/text"
+import { readEpub } from "@/lib/epub-import"
+import { addShelf, deleteShelf, getLibrary, renameShelf, SHELF_NAME_MAX, type LibraryEntryView, type ShelfView } from "@/lib/library"
+import {
+  continueReading,
+  filtered as isFiltered,
+  filterLibrary,
+  LIBRARY_FORMATS,
+  LIBRARY_SORTS,
+  LIBRARY_TABS,
+  libraryGenres,
+  libraryItems,
+  NO_FILTERS,
+  percent,
+  STATUS_LABELS,
+  type LibraryFilters,
+  type LibraryFormatFilter,
+  type LibraryItem,
+  type LibrarySort,
+  type LibraryTab,
+} from "@/lib/library-view"
+import { notifyFailure, notifySuccess } from "@/lib/notify"
+import { addOwnBook, listOwnBooks, OWN_BOOK_ACCEPT, ownBookFile, ownBookText, updateOwnBook, type OwnBookView } from "@/lib/own-books"
+import { pdfDetails } from "@/lib/pdf-view"
+import type { ReaderBook } from "@/lib/reader-book"
 import { cn } from "@/lib/utils"
 
-const FILTERS = { newest: "Newest", following: "Following" } as const
-type Filter = keyof typeof FILTERS
+// With nothing asked for, the classics come a genre at a time, so a row isn't all one kind of book.
+const ALL_CLASSICS = rankClassics([]).rest
+
+const SOURCES = { all: "Everything", circle: "The circle", classic: "Classics", yours: "Yours", following: "Following" } as const
+type Source = keyof typeof SOURCES
+const FROM: Record<string, Source> = { yours: "yours", classics: "classic", circle: "circle", following: "following" }
+
+const TAB_NAMES: Record<LibraryTab, string> = { all: "All books", reading: "Reading", want: "Want to read", finished: "Finished" }
+
+// "the-hobbit_v2.pdf" → "the hobbit v2", for a book that doesn't say its own name.
+const nameOf = (file: File) => file.name.replace(/\.[a-z0-9]{1,5}$/i, "").replace(/[_-]+/g, " ").trim() || "Untitled"
+
+// What word processors write as a PDF's title when nobody gave it one.
+const madeUpTitle = (title: string) => !title || /^(untitled|microsoft word - )|\.(docx?|pages|odt|rtf|txt|pdf|indd|tex)$/i.test(title)
+
+type Uploads = { books: OwnBookView[]; shared: OwnBookView[]; maxBytes: number; canTakeDown: boolean }
+type Open = { item: LibraryItem; book: ReaderBook | null }
+
+export default function LibraryPage() {
+  return (
+    <Suspense fallback={null}>
+      <LibraryShelves />
+    </Suspense>
+  )
+}
+
+function LibraryShelves() {
+  const params = useSearchParams()
+  const tabParam = params.get("tab")
+  const tab: LibraryTab = (LIBRARY_TABS as readonly string[]).includes(tabParam ?? "") ? (tabParam as LibraryTab) : "all"
+  const [source, setSource] = useState<Source>(() => FROM[params.get("from") ?? ""] ?? (params.get("shelf") === "following" ? "following" : "all"))
+  const [shelfId, setShelfId] = useState<string | null>(null)
+  const [format, setFormat] = useState<LibraryFormatFilter>("any")
+  const [genre, setGenre] = useState<string | null>(null)
+  const [query, setQuery] = useState("")
+  const [sort, setSort] = useState<LibrarySort>("added")
+  const [filtersOpen, setFiltersOpen] = useState(false)
+
+  const { data: works, error: worksError } = useCloudQuery(() => getCommunity().listLibrary(), [], { collections: ["published", "blocks", "users"] })
+  const { data: sharedWithMe } = useCloudQuery(() => getCommunity().listSharedWithMe(), [], { collections: ["shares", "projects", "users", "blocks"] })
+  const [uploads, setUploads] = useState<Uploads | null>(null)
+  const [entries, setEntries] = useState<LibraryEntryView[] | null>(null)
+  const [shelves, setShelves] = useState<ShelfView[]>([])
+  const [problem, setProblem] = useState<string | null>(null)
+
+  const [adding, setAdding] = useState<string | null>(null)
+  const [opening, setOpening] = useState<string | null>(null)
+  const [open, setOpen] = useState<Open | null>(null)
+  const [details, setDetails] = useState<LibraryItem | null>(null)
+  const [naming, setNaming] = useState<{ shelf: ShelfView | null; name: string } | null>(null)
+  const [deleting, setDeleting] = useState<ShelfView | null>(null)
+  const input = useRef<HTMLInputElement>(null)
+
+  // Counted up to ask for the reader's entries again, once where they got to in a book is saved.
+  const [reloads, setReloads] = useState(0)
+  useEffect(() => {
+    getLibrary()
+      .then((reply) => {
+        setEntries(reply.entries)
+        setShelves(reply.shelves)
+      })
+      .catch((error: unknown) => setProblem(error instanceof Error ? error.message : "Your Library couldn’t be opened. Try again in a moment."))
+  }, [reloads])
+
+  useEffect(() => {
+    listOwnBooks()
+      .then(setUploads)
+      .catch((error: unknown) => setProblem(error instanceof Error ? error.message : "Your books couldn’t be listed. Try again in a moment."))
+  }, [])
+
+  const items = useMemo(
+    () => libraryItems({ works: works ?? [], classics: ALL_CLASSICS, books: uploads?.books ?? [], shared: uploads?.shared ?? [], entries: entries ?? [] }),
+    [entries, uploads, works],
+  )
+  const filters: LibraryFilters = { tab, source: source === "following" ? "all" : source, shelfId, format, genre, query, sort }
+  const shown = filterLibrary(items, filters)
+  const genres = useMemo(() => libraryGenres(items), [items])
+  const continuing = continueReading(items)
+  const narrowed = isFiltered(filters)
+  const counts = {
+    reading: items.filter((item) => item.entry?.status === "reading").length,
+    want: items.filter((item) => item.entry?.status === "want").length,
+  }
+  const shelf = shelves.find((entry) => entry.id === shelfId) ?? null
+  const ready = works !== undefined && uploads !== null && entries !== null
+
+  const clearFilters = () => {
+    setSource(NO_FILTERS.source)
+    setShelfId(NO_FILTERS.shelfId)
+    setFormat(NO_FILTERS.format)
+    setGenre(NO_FILTERS.genre)
+    setQuery(NO_FILTERS.query)
+  }
+
+  const putEntry = (entry: LibraryEntryView) => setEntries((current) => [...(current ?? []).filter((row) => row.book !== entry.book), entry])
+  const putUpload = (book: OwnBookView) =>
+    setUploads((current) =>
+      current
+        ? book.mine
+          ? { ...current, books: current.books.map((row) => (row.id === book.id ? book : row)) }
+          : { ...current, shared: book.shared ? current.shared.map((row) => (row.id === book.id ? book : row)) : current.shared.filter((row) => row.id !== book.id) }
+        : current,
+    )
+
+  const add = async (file: File) => {
+    const kind = /\.pdf$/i.test(file.name) || file.type === "application/pdf" ? "pdf" : /\.epub$/i.test(file.name) || file.type === "application/epub+zip" ? "epub" : null
+    if (!kind) return notifyFailure(null, "Choose an EPUB or a PDF.")
+    const maxBytes = uploads?.maxBytes ?? 0
+    if (maxBytes > 0 && file.size > maxBytes) return notifyFailure(null, `${file.name} is ${formatBytes(file.size)}. This circle takes books up to ${formatBytes(maxBytes)}.`)
+    setAdding(file.name)
+    try {
+      let made: Parameters<typeof addOwnBook>[1]
+      let cover: Blob | null = null
+      if (kind === "epub") {
+        const { cover: found, ...text } = await readEpub(file, nameOf(file))
+        cover = found
+        made = { text }
+      } else {
+        const pdf = await pdfDetails(file).catch(() => {
+          throw new Error("That PDF couldn’t be opened. It may be damaged, or locked with a password.")
+        })
+        made = { title: madeUpTitle(pdf.title) ? nameOf(file) : pdf.title, author: pdf.author }
+      }
+      let book = await addOwnBook(file, made)
+      // The EPUB's own cover, if it has one; the book is there either way.
+      if (cover) {
+        const coverId = await uploadImage(new File([cover], "cover", { type: cover.type }), "cover").catch(() => null)
+        if (coverId) book = await updateOwnBook(book.id, { coverId }).catch(() => book)
+      }
+      setUploads((current) => (current ? { ...current, books: [book, ...current.books] } : current))
+      notifySuccess(`${book.title} is in your Library. Only you can see it.`)
+    } catch (error) {
+      notifyFailure(error, `Couldn’t add ${file.name}. Try again.`)
+    } finally {
+      setAdding(null)
+    }
+  }
+
+  // A published book or a classic opens on its own page; an upload opens here.
+  const read = async (item: LibraryItem) => {
+    if (!item.upload) return
+    if (item.format === "pdf") return setOpen({ item, book: null })
+    setOpening(item.key)
+    try {
+      setOpen({ item, book: await ownBookText(item.id) })
+    } catch (error) {
+      notifyFailure(error, `Couldn’t open ${item.title}. Try again.`)
+    } finally {
+      setOpening(null)
+    }
+  }
+
+  const place = useLibraryPlace(open?.item.key ?? null)
+  const closeReader = () => {
+    setOpen(null)
+    // Where they got to shows on the card once the last page turn is saved.
+    void place.flush().then(() => setReloads((count) => count + 1))
+  }
+  const pdfId = open && !open.book ? open.item.id : null
+  const loadPdf = useCallback(() => ownBookFile(pdfId ?? ""), [pdfId])
+
+  const saveShelfName = async () => {
+    if (!naming) return
+    try {
+      const saved = naming.shelf ? await renameShelf(naming.shelf.id, naming.name) : await addShelf(naming.name)
+      setShelves((current) => [...current.filter((entry) => entry.id !== saved.id), saved].sort((left, right) => left.name.localeCompare(right.name)))
+      setNaming(null)
+    } catch (error) {
+      notifyFailure(error, "That shelf couldn’t be saved. Try again.")
+    }
+  }
+
+  const removeShelf = async (target: ShelfView) => {
+    try {
+      await deleteShelf(target.id)
+      setShelves((current) => current.filter((entry) => entry.id !== target.id))
+      setEntries((current) => (current ?? []).map((entry) => ({ ...entry, shelfIds: entry.shelfIds.filter((id) => id !== target.id) })))
+      if (shelfId === target.id) setShelfId(null)
+    } catch (error) {
+      notifyFailure(error, `Couldn’t delete ${target.name}. Try again.`)
+    }
+  }
+
+  const heading = shelf?.name ?? TAB_NAMES[tab]
+
+  return (
+    <div>
+      <PageHeader
+        title="Library"
+        description="Every book you can read here, in one place: what the circle has published, the classics, and your own EPUBs and PDFs."
+        actions={
+          <Button disabled={adding !== null || uploads === null} onClick={() => input.current?.click()}>
+            <Upload />
+            {adding ? "Adding…" : "Add a book"}
+          </Button>
+        }
+      />
+      <input
+        ref={input}
+        type="file"
+        accept={OWN_BOOK_ACCEPT}
+        className="hidden"
+        onChange={(event) => {
+          const file = event.target.files?.[0]
+          event.target.value = ""
+          if (file) void add(file)
+        }}
+      />
+      <LibraryTabs active={tab} counts={counts} sharedCount={sharedWithMe?.length} />
+
+      <div className="mb-6 space-y-3">
+        <div className="flex gap-2">
+          <label className="relative min-w-0 flex-1">
+            <span className="sr-only">Search your Library</span>
+            <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+            <Input className="h-11 rounded-xl bg-card pl-10" type="search" placeholder="Search your Library" value={query} onChange={(event) => setQuery(event.target.value)} />
+          </label>
+          <Button variant="outline" className="h-11 sm:hidden" aria-expanded={filtersOpen} onClick={() => setFiltersOpen(!filtersOpen)}>
+            <SlidersHorizontal />
+            Filter
+          </Button>
+        </div>
+        <div className={cn("flex-wrap items-center gap-2", filtersOpen ? "flex" : "hidden sm:flex")}>
+          <div className="inline-flex flex-wrap gap-1 rounded-xl bg-overlay/[0.06] p-1" role="group" aria-label="Where books come from">
+            {(Object.keys(SOURCES) as Source[]).map((entry) => (
+              <button
+                key={entry}
+                type="button"
+                aria-pressed={source === entry}
+                onClick={() => setSource(entry)}
+                className={cn(
+                  "min-h-10 rounded-[9px] px-3 text-sm",
+                  source === entry ? "bg-card font-semibold shadow-[0_1px_2px_rgb(60_40_20/0.18)]" : "font-medium text-muted-foreground hover:text-foreground",
+                )}
+              >
+                {SOURCES[entry]}
+              </button>
+            ))}
+          </div>
+          {source === "following" ? null : (
+            <>
+              <Choice label="Format" value={format} onChange={(value) => setFormat(value as LibraryFormatFilter)} options={LIBRARY_FORMATS} />
+              <Choice
+                label="Genre"
+                value={genre ?? "any"}
+                onChange={(value) => setGenre(value === "any" ? null : value)}
+                options={{ any: "Any", ...Object.fromEntries(genres.map((name) => [name, name])) }}
+              />
+              <Choice label="Sort" value={sort} onChange={(value) => setSort(value as LibrarySort)} options={LIBRARY_SORTS} />
+            </>
+          )}
+        </div>
+      </div>
+
+      {source === "following" ? (
+        <FollowingShelf />
+      ) : (
+        <>
+          {tab === "all" && !narrowed && continuing.length > 0 ? (
+            <section className="mb-8" aria-labelledby="continue-reading">
+              <h2 id="continue-reading" className="mb-3 font-serif text-xl">
+                Continue reading
+              </h2>
+              <div className="-mx-1 flex gap-3 overflow-x-auto px-1 pb-2 [scrollbar-width:thin]">
+                {continuing.map((item) => (
+                  <ContinueCard key={item.key} item={item} onRead={() => void read(item)} />
+                ))}
+              </div>
+            </section>
+          ) : null}
+
+          <section className="mb-8" aria-labelledby="your-shelves">
+            <h2 id="your-shelves" className="mb-1 font-serif text-xl">
+              Your shelves
+            </h2>
+            <p className="mb-3 text-[13px] text-muted-foreground">Sort any book onto shelves of your own, from the ⋯ on its cover. Only you see them.</p>
+            <div className="flex flex-wrap gap-2">
+              {shelves.map((entry) => {
+                const on = shelfId === entry.id
+                const count = (entries ?? []).filter((row) => row.shelfIds.includes(entry.id)).length
+                return (
+                  <button
+                    key={entry.id}
+                    type="button"
+                    aria-pressed={on}
+                    onClick={() => setShelfId(on ? null : entry.id)}
+                    className={cn(
+                      "inline-flex min-h-10 items-center gap-2 rounded-full px-3.5 text-sm",
+                      on ? "bg-foreground font-semibold text-background" : "bg-card font-medium shadow-[inset_0_0_0_1px_hsl(var(--border))] hover:bg-secondary",
+                    )}
+                  >
+                    {entry.name}
+                    <span className={cn("text-[13px]", on ? "text-background/75" : "text-muted-foreground")}>{count}</span>
+                  </button>
+                )
+              })}
+              <button
+                type="button"
+                onClick={() => setNaming({ shelf: null, name: "" })}
+                className="inline-flex min-h-10 items-center gap-1.5 rounded-full px-3.5 text-sm font-medium text-primary shadow-[inset_0_0_0_1px_hsl(var(--border))] hover:bg-secondary"
+              >
+                <Plus className="h-4 w-4" aria-hidden="true" />
+                New shelf
+              </button>
+            </div>
+          </section>
+
+          <div className="mb-4 flex flex-wrap items-baseline gap-x-3 gap-y-1">
+            <h2 className="font-serif text-xl">{heading}</h2>
+            {ready ? <span className="text-sm text-muted-foreground">{shown.length === 1 ? "1 book" : `${shown.length.toLocaleString()} books`}</span> : null}
+            {shelf ? (
+              <span className="flex gap-1">
+                <Button variant="ghost" size="sm" onClick={() => setNaming({ shelf, name: shelf.name })}>
+                  <Pencil />
+                  Rename
+                </Button>
+                <Button variant="ghost" size="sm" className="text-destructive-text" onClick={() => setDeleting(shelf)}>
+                  <Trash2 />
+                  Delete shelf
+                </Button>
+              </span>
+            ) : null}
+            {narrowed ? (
+              <button type="button" className="ml-auto min-h-10 text-sm font-medium text-primary underline-offset-2 hover:underline" onClick={clearFilters}>
+                Clear filters
+              </button>
+            ) : null}
+          </div>
+
+          {problem || worksError ? (
+            <p className="text-sm text-destructive-text">{problem ?? worksError?.message}</p>
+          ) : !ready ? null : shown.length === 0 ? (
+            <EmptyNote icon={<Library className="h-6 w-6" />} title={narrowed ? "Nothing here matches" : `Nothing under ${heading} yet`}>
+              {narrowed
+                ? "Clear the filters to see everything."
+                : tab === "reading"
+                  ? "Open any book and it shows here while you’re partway through."
+                  : tab === "want"
+                    ? "Mark a book Want to read from the ⋯ on its cover, and it waits for you here."
+                    : "Books you reach the end of show here."}
+            </EmptyNote>
+          ) : (
+            <BookGrid>
+              {shown.map((item) => (
+                <LibraryCard key={item.key} item={item} opening={opening === item.key} onRead={() => void read(item)} onDetails={() => setDetails(item)} />
+              ))}
+            </BookGrid>
+          )}
+        </>
+      )}
+
+      <BookSheet
+        item={details}
+        shelves={shelves}
+        canTakeDown={uploads?.canTakeDown ?? false}
+        onClose={() => setDetails(null)}
+        onRead={(item) => void read(item)}
+        onSaved={(_, change) => {
+          if (change.entry) putEntry(change.entry)
+          if (change.upload) putUpload(change.upload)
+        }}
+        onRemoved={(item) => {
+          setUploads((current) => (current ? { ...current, books: current.books.filter((row) => row.id !== item.id) } : current))
+          setEntries((current) => (current ?? []).filter((row) => row.book !== item.key))
+        }}
+        onShelfAdded={(added) => setShelves((current) => [...current, added].sort((left, right) => left.name.localeCompare(right.name)))}
+      />
+
+      <Dialog open={naming !== null} onOpenChange={(isOpen) => !isOpen && setNaming(null)}>
+        <DialogContent className="sm:max-w-md">
+          <form
+            className="space-y-5"
+            onSubmit={(event) => {
+              event.preventDefault()
+              void saveShelfName()
+            }}
+          >
+            <DialogHeader>
+              <DialogTitle>{naming?.shelf ? "Rename the shelf" : "A new shelf"}</DialogTitle>
+              <DialogDescription>Only you see your shelves. A book can be on as many as you like.</DialogDescription>
+            </DialogHeader>
+            <Input
+              aria-label="Shelf name"
+              autoFocus
+              maxLength={SHELF_NAME_MAX}
+              placeholder="Research for book 2"
+              value={naming?.name ?? ""}
+              onChange={(event) => setNaming((current) => (current ? { ...current, name: event.target.value } : current))}
+            />
+            <DialogFooter>
+              <Button type="button" variant="ghost" onClick={() => setNaming(null)}>
+                Cancel
+              </Button>
+              <Button type="submit" disabled={!naming?.name.trim()}>
+                {naming?.shelf ? "Rename" : "Make the shelf"}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      <AlertDialog open={deleting !== null} onOpenChange={(isOpen) => !isOpen && setDeleting(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete {deleting?.name}?</AlertDialogTitle>
+            <AlertDialogDescription>The shelf goes. Its books stay in your Library, and on any other shelves they’re on.</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              onClick={() => {
+                if (deleting) void removeShelf(deleting)
+                setDeleting(null)
+              }}
+            >
+              Delete shelf
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {open?.book ? <EReader book={open.book} progressKey={open.item.key} library={place} onClose={closeReader} /> : null}
+      {open && !open.book ? <PdfReader title={open.item.title} load={loadPdf} progressKey={open.item.key} library={place} onClose={closeReader} /> : null}
+    </div>
+  )
+}
+
+function Choice({ label, value, options, onChange }: { label: string; value: string; options: Record<string, string>; onChange: (value: string) => void }) {
+  return (
+    <Select value={value} onValueChange={onChange}>
+      <SelectTrigger className="h-11 w-auto min-w-36 gap-2 rounded-xl bg-card" aria-label={label}>
+        <span className="text-muted-foreground">{label}</span>
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent>
+        {Object.entries(options).map(([key, name]) => (
+          <SelectItem key={key} value={key}>
+            {name}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  )
+}
+
+// Opening a published book or a classic from here goes straight to the reader on its page.
+const readHref = (item: LibraryItem) => (item.href ? `${item.href}?read=1` : null)
+
+function ContinueCard({ item, onRead }: { item: LibraryItem; onRead: () => void }) {
+  const fraction = item.entry?.fraction ?? 0
+  const body = (
+    <>
+      <LibraryCover item={item} sizes="56px" className="w-14 shrink-0" />
+      <span className="min-w-0 flex-1">
+        <span className="line-clamp-2 text-[15px] font-semibold leading-snug">{item.title}</span>
+        <span className="mt-0.5 block text-[13px] text-muted-foreground">
+          {percent(fraction)}
+          {item.entry?.readAt ? ` · read ${formatRelativeTime(item.entry.readAt)}` : ""}
+        </span>
+        <span className="mt-2 block h-1 overflow-hidden rounded-full bg-overlay/[0.08]" aria-hidden="true">
+          <span className="block h-full rounded-full bg-primary" style={{ width: percent(fraction) }} />
+        </span>
+      </span>
+    </>
+  )
+  const className = "flex w-72 shrink-0 items-center gap-3 rounded-xl bg-card p-3 text-left shadow-[inset_0_0_0_1px_hsl(var(--border))] hover:bg-secondary"
+  const href = readHref(item)
+  return href ? (
+    <Link href={href} className={className}>
+      {body}
+    </Link>
+  ) : (
+    <button type="button" className={className} onClick={onRead}>
+      {body}
+    </button>
+  )
+}
+
+function LibraryCard({ item, opening, onRead, onDetails }: { item: LibraryItem; opening: boolean; onRead: () => void; onDetails: () => void }) {
+  const status = item.entry?.status ?? null
+  const fraction = item.entry?.fraction ?? 0
+  const cover = (
+    <span className="relative block">
+      <LibraryCover item={item} sizes="(min-width: 640px) 200px, 45vw" className="transition-transform group-hover:-translate-y-1" />
+      {item.format !== "book" ? (
+        <span className="absolute bottom-2 left-2 rounded bg-black/55 px-1.5 py-0.5 text-[10.5px] font-bold uppercase tracking-wide text-white">{item.format}</span>
+      ) : null}
+      {opening ? <span className="absolute inset-0 flex items-center justify-center bg-black/35 text-sm font-semibold text-white">Opening…</span> : null}
+    </span>
+  )
+  const text = (
+    <>
+      <span className="mt-3 line-clamp-2 block break-words text-[15px] font-semibold leading-snug">{item.title}</span>
+      <span className="block truncate text-xs text-muted-foreground">{item.author}</span>
+    </>
+  )
+  const linkClass = "group block w-full min-w-0 rounded-lg text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-4"
+  return (
+    <div className="relative min-w-0">
+      {item.href ? (
+        <Link href={item.href} className={linkClass}>
+          {cover}
+          {text}
+        </Link>
+      ) : (
+        <button type="button" className={linkClass} onClick={onRead} aria-label={`Read ${item.title}`}>
+          {cover}
+          {text}
+        </button>
+      )}
+      {status === "reading" ? (
+        <span className="mt-1.5 block h-1 overflow-hidden rounded-full bg-overlay/[0.08]" aria-hidden="true">
+          <span className="block h-full rounded-full bg-primary" style={{ width: percent(fraction) }} />
+        </span>
+      ) : null}
+      <p className="mt-1 flex items-center gap-1 truncate text-xs text-muted-foreground">
+        {item.private ? <Lock className="h-3 w-3 shrink-0" aria-label="Only you can see it" /> : null}
+        {item.label}
+      </p>
+      {status ? (
+        <p className={cn("mt-0.5 text-xs font-semibold", status === "finished" ? "text-success-text" : "text-primary")}>
+          {STATUS_LABELS[status]}
+          {status === "reading" ? ` · ${percent(fraction)}` : ""}
+        </p>
+      ) : null}
+      <button
+        type="button"
+        onClick={onDetails}
+        aria-label={`${item.title}: your reading, shelves${item.upload?.mine ? " and details" : ""}`}
+        className="absolute right-1.5 top-1.5 inline-flex h-9 w-9 items-center justify-center rounded-full bg-black/45 text-white backdrop-blur-sm transition-colors hover:bg-black/65 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        <MoreHorizontal className="h-4 w-4" />
+      </button>
+    </div>
+  )
+}
 
 // Books the reader follows, and books by writers they follow, newest chapter first.
 function FollowingShelf() {
@@ -25,7 +612,7 @@ function FollowingShelf() {
   if (!data) return null
   if (data.works.length === 0 && data.writers.length === 0) {
     return (
-      <EmptyNote icon={<Library className="h-6 w-6" />} title="Nothing followed yet">
+      <EmptyNote icon={<BookOpen className="h-6 w-6" />} title="Nothing followed yet">
         Follow a book from its page, or a writer from theirs, and their new chapters show up here.
       </EmptyNote>
     )
@@ -57,83 +644,6 @@ function FollowingShelf() {
               work={work}
               note={work.newChapters.length > 0 ? `New: ${work.newChapters[0].title} · ${formatRelativeTime(work.newChapters[0].at)}` : undefined}
             />
-          ))}
-        </BookGrid>
-      )}
-    </div>
-  )
-}
-
-export default function LibraryPage() {
-  return (
-    <Suspense fallback={null}>
-      <LibraryShelves />
-    </Suspense>
-  )
-}
-
-function LibraryShelves() {
-  const circle = useCircleName()
-  const shelf = useSearchParams().get("shelf")
-  const [filter, setFilter] = useState<Filter>(shelf === "following" ? "following" : "newest")
-  const [genre, setGenre] = useState<string | null>(null)
-  const { data: works, error } = useCloudQuery(() => getCommunity().listLibrary({ genre }), [genre], {
-    collections: ["published", "blocks", "users"],
-    enabled: filter !== "following",
-  })
-  const { data: allWorks } = useCloudQuery(() => getCommunity().listLibrary(), [], { collections: ["published"] })
-  const { data: shared } = useCloudQuery(() => getCommunity().listSharedWithMe(), [], { collections: ["shares", "projects", "users", "blocks"] })
-  const genres = countGenres(allWorks ?? [])
-    .map((entry) => entry.name)
-    .sort((left, right) => left.localeCompare(right))
-
-  return (
-    <div>
-      <PageHeader title="Library" description={`${circle}’s shelf: books the writers here have published, and the classics. Leave a note for the author when one stays with you.`} />
-      <LibraryTabs sharedCount={shared?.length} />
-      <div className="mb-7 flex flex-wrap items-center gap-1.5">
-        {(Object.keys(FILTERS) as Filter[]).map((entry) => (
-          <button
-            key={entry}
-            type="button"
-            aria-pressed={filter === entry}
-            onClick={() => setFilter(entry)}
-            className={cn(
-              "min-h-11 rounded-full px-3.5 text-sm",
-              filter === entry ? "bg-foreground font-semibold text-background" : "font-medium text-foreground shadow-[inset_0_0_0_1px_hsl(var(--input))] hover:bg-secondary",
-            )}
-          >
-            {FILTERS[entry]}
-          </button>
-        ))}
-        {genres.length > 0 && filter !== "following" ? <span className="mx-2 h-5 w-px bg-border" aria-hidden="true" /> : null}
-        {(filter === "following" ? [] : genres).map((entry) => (
-          <button
-            key={entry}
-            type="button"
-            aria-pressed={genre === entry}
-            onClick={() => setGenre(genre === entry ? null : entry)}
-            className={cn(
-              "min-h-11 rounded-full px-3 text-[13px]",
-              genre === entry ? "bg-brand-soft font-semibold text-primary dark:bg-primary/20" : "text-muted-foreground shadow-[inset_0_0_0_1px_hsl(var(--border))] hover:text-foreground",
-            )}
-          >
-            {entry}
-          </button>
-        ))}
-      </div>
-      {filter === "following" ? (
-        <FollowingShelf />
-      ) : error ? (
-        <p className="text-sm text-destructive-text">{error.message}</p>
-      ) : works?.length === 0 ? (
-        <EmptyNote icon={<Library className="h-6 w-6" />} title="No books here yet">
-          {genre ? "Nothing on the shelf matches that genre." : "When someone in the circle publishes a book, it goes on this shelf. To put yours here, open a project and choose Publish."}
-        </EmptyNote>
-      ) : (
-        <BookGrid>
-          {works?.map((work) => (
-            <BookCard key={work.id} work={work} />
           ))}
         </BookGrid>
       )}

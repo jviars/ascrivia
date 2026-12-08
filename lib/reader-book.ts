@@ -37,6 +37,8 @@ export interface ReaderPreferences {
 export interface ReaderProgress {
   chapterId: string
   pageIndex: number
+  // When the reader last turned a page here, so a newer place from another device can win.
+  at?: string
 }
 
 export const DEFAULT_READER_PREFERENCES: ReaderPreferences = {
@@ -366,7 +368,7 @@ export const loadReaderProgress = (project: { metadata: { name: string; createdA
     if (typeof parsed.chapterId !== "string" || !parsed.chapterId) return null
     const pageIndex = typeof parsed.pageIndex === "number" ? parsed.pageIndex : Number(parsed.pageIndex)
     if (!Number.isFinite(pageIndex) || pageIndex < 0) return null
-    return { chapterId: parsed.chapterId, pageIndex: Math.floor(pageIndex) }
+    return { chapterId: parsed.chapterId, pageIndex: Math.floor(pageIndex), ...(typeof parsed.at === "string" ? { at: parsed.at } : {}) }
   } catch {
     return null
   }

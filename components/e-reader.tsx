@@ -6,6 +6,7 @@ import { normalizeAnchorText } from "@/lib/comment-utils"
 import type { ReactionKind } from "@/lib/community/types"
 import { cn } from "@/lib/utils"
 import type { QuillProject } from "@/lib/project-types"
+import { remotePlace, type LibraryPlace } from "@/components/library/use-library-place"
 import {
   buildReaderBook,
   readerPageHtml,
@@ -49,6 +50,9 @@ type EReaderProps = EReaderSource & {
   onProgress?: (input: { chapterId: string; fraction: number }) => void
   // Shown to readers whose progress the writer can see, so it's never a secret.
   progressNotice?: string
+  // A Library book's place on the server too: it opens where they were on any device (the newer of
+  // that and this device's), and each page turn is kept there.
+  library?: LibraryPlace
 }
 
 const REACTIONS: { kind: ReactionKind; label: string; icon: LucideIcon }[] = [
@@ -154,7 +158,7 @@ function ReaderFlow({
 }
 
 export function EReader(props: EReaderProps) {
-  const { onClose, notes, onAddNote, onReact, onProgress, progressNotice } = props
+  const { onClose, notes, onAddNote, onReact, onProgress, progressNotice, library } = props
   const sourceProject = "project" in props ? props.project : null
   const sourceBook = "book" in props ? props.book : null
   const progressKey = "progressKey" in props ? props.progressKey : null
@@ -179,6 +183,9 @@ export function EReader(props: EReaderProps) {
   const overlayRef = useRef<HTMLDivElement>(null)
   const pointerRef = useRef<{ id: number; x: number; y: number; t: number } | null>(null)
   const restoredRef = useRef(false)
+  // Set once the reader moves themselves, so neither a late place from the server nor opening the book
+  // is taken for reading it.
+  const touchedRef = useRef(false)
   const preferLastPageRef = useRef(false)
   const chapterRef = useRef(book.chapters[0])
 
@@ -204,21 +211,34 @@ export function EReader(props: EReaderProps) {
     setPreferences(loadReaderPreferences())
   }, [])
 
+  const libraryRef = useRef(library)
+  libraryRef.current = library
+  const askingLibrary = library !== undefined && library.entry === undefined
   useEffect(() => {
-    if (restoredRef.current || book.chapters.length === 0) return
+    if (restoredRef.current || book.chapters.length === 0 || askingLibrary) return
     restoredRef.current = true
-    const saved = loadReaderProgress(project)
+    if (touchedRef.current) return
+    const local = loadReaderProgress(project)
+    const remote = remotePlace(libraryRef.current?.entry, (value) =>
+      typeof value.chapterId === "string" && typeof value.pageIndex === "number" && value.pageIndex >= 0
+        ? { chapterId: value.chapterId, pageIndex: Math.floor(value.pageIndex) }
+        : null,
+    )
+    const saved = remote && !(local?.at && local.at >= remote.at) ? remote : local
     if (!saved) return
     const index = book.chapters.findIndex((entry) => entry.id === saved.chapterId)
     if (index < 0) return
     setChapterIndex(index)
     setPageIndex(saved.pageIndex)
-  }, [book.chapters, project])
+  }, [askingLibrary, book.chapters, project])
 
   useEffect(() => {
-    if (!chapter) return
-    saveReaderProgress(project, { chapterId: chapter.id, pageIndex })
-  }, [chapter, pageIndex, project])
+    if (!chapter || !touchedRef.current) return
+    saveReaderProgress(project, { chapterId: chapter.id, pageIndex, at: new Date().toISOString() })
+    if (totalPages > 0) {
+      libraryRef.current?.report({ fraction: Math.min(1, (globalPage + 1) / totalPages), place: JSON.stringify({ chapterId: chapter.id, pageIndex }) })
+    }
+  }, [chapter, globalPage, pageIndex, project, totalPages])
 
   const onProgressRef = useRef(onProgress)
   onProgressRef.current = onProgress
@@ -262,6 +282,7 @@ export function EReader(props: EReaderProps) {
   const goToChapter = useCallback((nextIndex: number, nextPage = 0, lastPage = false) => {
     const max = book.chapters.length - 1
     const clamped = Math.min(Math.max(nextIndex, 0), Math.max(max, 0))
+    touchedRef.current = true
     preferLastPageRef.current = lastPage
     setChapterIndex(clamped)
     setPageIndex(lastPage ? 0 : Math.max(0, nextPage))
@@ -270,6 +291,7 @@ export function EReader(props: EReaderProps) {
 
   const goNext = useCallback(() => {
     if (pageIndex < pageCount - 1) {
+      touchedRef.current = true
       preferLastPageRef.current = false
       setPageIndex((current) => current + 1)
       return
@@ -281,6 +303,7 @@ export function EReader(props: EReaderProps) {
 
   const goPrev = useCallback(() => {
     if (pageIndex > 0) {
+      touchedRef.current = true
       preferLastPageRef.current = false
       setPageIndex((current) => current - 1)
       return
@@ -399,6 +422,7 @@ export function EReader(props: EReaderProps) {
 
   const jumpToGlobal = (nextGlobal: number) => {
     const located = fromGlobalPage(counts, nextGlobal)
+    touchedRef.current = true
     preferLastPageRef.current = false
     setChapterIndex(located.chapterIndex)
     setPageIndex(located.pageIndex)

@@ -1,6 +1,6 @@
 # Classics in the Library
 
-The Library has a **Classics** shelf beside the books the circle has published and the manuscripts shared with you: 58 public-domain books, from *Pride and Prejudice* to Chekhov's stories. Each has its own page at `/classics/<id>` for anyone signed in to the circle, and the e-reader opens it like any other book.
+The Library holds **Classics** beside the books the circle has published and the EPUBs and PDFs readers add (choose Classics among where books come from to see only them): 58 public-domain books, from *Pride and Prejudice* to Chekhov's stories. Each has its own page at `/classics/<id>` for anyone signed in to the circle, and the e-reader opens it like any other book.
 
 ## Where they come from
 

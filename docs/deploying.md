@@ -429,10 +429,10 @@ just email you. Usage links to the page where you set either.
 ## Images and books
 
 The pictures writers add (avatars, banners, covers, moodboards) and the EPUBs and PDFs they add to read in
-**Library → Your books** are kept in a **Railway bucket** of the circle's own, named `files`, in the
-circle's project. The database keeps a note of each one and the bucket keeps the bytes, so they don't fill
-the database's disk (0.5 GB on Railway's Free plan). The bucket is private: files only leave it through the
-circle, and a writer's own books only ever reach that writer.
+the **Library** are kept in a **Railway bucket** of the circle's own, named `files`, in the circle's
+project. The database keeps a note of each one and the bucket keeps the bytes, so they don't fill the
+database's disk (0.5 GB on Railway's Free plan). The bucket is private: files only leave it through the
+circle, and a writer's own books reach only that writer, unless they share one with the circle.
 
 - **It's made for you.** Once Railway is connected, the five-minute housekeeping makes the bucket, checks it
   with a small test file, and keeps its keys encrypted under `JWT_SECRET`. Then it moves what's already in

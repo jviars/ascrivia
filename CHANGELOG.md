@@ -4,7 +4,15 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+- One Library for every book you can read here: what the circle has published, the classics, your own EPUBs and PDFs, and the ones others shared. Search it, filter it by where a book is from, its format or its genre, and sort it by when it was added or read, its title or its author.
+- Mark any book Want to read, Reading or Finished, and see the ones you're partway through under Continue reading. Ascrivia keeps your place on the server, so a book opens at the same page on every device you sign in on, and reaching the end marks it Finished.
+- Shelves of your own, for any book from any source: Research for book 2, Comfort reads. Only you see them.
+- Edit your own uploads' title, author, genres and cover. An EPUB's own cover comes with it.
+- Share an upload with everyone in the circle, once you say you wrote it, it's in the public domain or you're allowed to. The circle's owners can take a shared book down.
+
 ### Changed
+- Library → Your books and Library → Classics are now part of the one Library; their old addresses open it with that source chosen.
 - Setting up a new circle no longer asks for a setup code: the first person to open it sets it up, so open your circle's address as soon as it's running. `ASCRIVIA_SETUP_CODE` does nothing now and can be deleted.
 
 ### Security

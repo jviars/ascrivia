@@ -1,7 +1,8 @@
 "use client"
 
-// A PDF from the writer's own shelf, a page at a time as it was printed, in the e-reader's frame (its
-// colors and controls). The page it's on stays on their device, as the e-reader's place does.
+// A PDF from the Library, a page at a time as it was printed, in the e-reader's frame (its colors and
+// controls). The page it's on stays on their device and, given `library`, on the server, as the
+// e-reader's place does.
 
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react"
 import { ChevronLeft, ChevronRight, FileText, X } from "lucide-react"
@@ -10,21 +11,51 @@ import { readLocalStorage } from "@/lib/brand"
 import { openPdf } from "@/lib/pdf-view"
 import { loadReaderPreferences } from "@/lib/reader-book"
 import { cn } from "@/lib/utils"
+import { remotePlace, type LibraryPlace } from "@/components/library/use-library-place"
 
 const pageKey = (progressKey: string) => `ascrivia:pdf-page:${progressKey}`
 
-const savedPage = (progressKey: string): number => {
-  const page = Number(readLocalStorage(pageKey(progressKey)))
-  return Number.isInteger(page) && page > 0 ? page : 1
+const pageFrom = (value: unknown) => (typeof value === "number" && Number.isInteger(value) && value > 0 ? value : null)
+
+// The page as a number (as it used to be kept), or with when it was turned.
+const savedPage = (progressKey: string): { page: number; at: string | null } => {
+  const raw = readLocalStorage(pageKey(progressKey))
+  try {
+    const parsed = JSON.parse(raw ?? "") as unknown
+    if (typeof parsed === "number") return { page: pageFrom(parsed) ?? 1, at: null }
+    if (parsed && typeof parsed === "object") {
+      const { page, at } = parsed as Record<string, unknown>
+      return { page: pageFrom(page) ?? 1, at: typeof at === "string" ? at : null }
+    }
+  } catch {
+    // Nothing kept yet.
+  }
+  return { page: 1, at: null }
 }
 
-export function PdfReader({ title, load, progressKey, onClose }: { title: string; load: () => Promise<ArrayBuffer>; progressKey: string; onClose: () => void }) {
+export function PdfReader({
+  title,
+  load,
+  progressKey,
+  library,
+  onClose,
+}: {
+  title: string
+  load: () => Promise<ArrayBuffer>
+  progressKey: string
+  library?: LibraryPlace
+  onClose: () => void
+}) {
   const overlayRef = useRef<HTMLDivElement>(null)
   const stageRef = useRef<HTMLDivElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const [doc, setDoc] = useState<PDFDocumentProxy | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
-  const [page, setPage] = useState(() => savedPage(progressKey))
+  const [page, setPage] = useState(() => savedPage(progressKey).page)
+  // Set once the reader turns a page, so a late place from the server doesn't move them.
+  const touchedRef = useRef(false)
+  const libraryRef = useRef(library)
+  libraryRef.current = library
   const [size, setSize] = useState({ width: 0, height: 0 })
   const [theme] = useState(() => loadReaderPreferences().theme)
 
@@ -73,13 +104,28 @@ export function PdfReader({ title, load, progressKey, onClose }: { title: string
     return () => observer.disconnect()
   }, [])
 
+  // A newer page from another device wins, once the Library has answered.
+  const remoteEntry = library?.entry
   useEffect(() => {
+    if (touchedRef.current) return
+    const remote = remotePlace(remoteEntry, (value) => {
+      const remotePage = pageFrom(value.page)
+      return remotePage ? { page: remotePage } : null
+    })
+    const local = savedPage(progressKey)
+    if (remote && !(local.at && local.at >= remote.at)) setPage(remote.page)
+  }, [progressKey, remoteEntry])
+
+  const pages = doc?.numPages ?? 0
+  useEffect(() => {
+    if (!touchedRef.current) return
     try {
-      window.localStorage.setItem(pageKey(progressKey), String(page))
+      window.localStorage.setItem(pageKey(progressKey), JSON.stringify({ page, at: new Date().toISOString() }))
     } catch {
       // Private browsing can block localStorage.
     }
-  }, [page, progressKey])
+    if (pages > 0) libraryRef.current?.report({ fraction: Math.min(1, page / pages), place: JSON.stringify({ page }) })
+  }, [page, pages, progressKey])
 
   // The page, as large as fits, drawn sharp on high-density screens.
   useEffect(() => {
@@ -106,8 +152,13 @@ export function PdfReader({ title, load, progressKey, onClose }: { title: string
     }
   }, [doc, page, size])
 
-  const pages = doc?.numPages ?? 0
-  const go = useCallback((delta: number) => setPage((current) => Math.min(Math.max(1, current + delta), Math.max(1, pages))), [pages])
+  const go = useCallback(
+    (delta: number) => {
+      touchedRef.current = true
+      setPage((current) => Math.min(Math.max(1, current + delta), Math.max(1, pages)))
+    },
+    [pages],
+  )
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if ((event.target as HTMLElement).closest("input")) return
@@ -172,7 +223,10 @@ export function PdfReader({ title, load, progressKey, onClose }: { title: string
             max={Math.max(1, pages)}
             value={page}
             disabled={pages === 0}
-            onChange={(event) => setPage(Number(event.target.value))}
+            onChange={(event) => {
+              touchedRef.current = true
+              setPage(Number(event.target.value))
+            }}
             aria-valuetext={`Page ${page} of ${pages}`}
           />
         </label>

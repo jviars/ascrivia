@@ -1,11 +1,12 @@
-// Library → Your books: GET lists the signed-in writer's own books, POST adds one (an EPUB with the text
-// their browser made from it, or a PDF). Only ever theirs (lib/server/own-books.ts).
+// The books writers upload to read: GET lists the signed-in writer's own and the ones others shared with the
+// circle, POST adds one of theirs (an EPUB with the text their browser made from it, or a PDF)
+// (lib/server/own-books.ts).
 
 import { CommunityError } from "@/lib/community/api"
 import { notReady, refuse, reply, requireMember, STARTING, TOO_MANY } from "@/lib/server/access-routes"
 import { getServerDb } from "@/lib/server/db"
 import { serverFileStore } from "@/lib/server/file-storage"
-import { addOwnBook, listOwnBooks, MAX_BOOK_BYTES, MAX_TEXT_BYTES } from "@/lib/server/own-books"
+import { addOwnBook, listOwnBooks, listSharedBooks, MAX_BOOK_BYTES, MAX_TEXT_BYTES } from "@/lib/server/own-books"
 import { slidingWindow } from "@/lib/server/rate-limit"
 import { readFormUpTo } from "@/lib/server/read-body"
 
@@ -21,8 +22,10 @@ export async function GET(request: Request) {
   try {
     const who = await requireMember(request)
     if (who instanceof Response) return who
-    const [books, limit] = await Promise.all([listOwnBooks({ db: getServerDb(), userId: who.userId }), maxBytes()])
-    return reply({ books, maxBytes: limit })
+    const deps = { db: getServerDb(), userId: who.userId }
+    const [books, shared, limit] = await Promise.all([listOwnBooks(deps), listSharedBooks(deps), maxBytes()])
+    // canTakeDown: an owner or co-owner, who may take someone's shared book off the circle's shelf.
+    return reply({ books, shared, maxBytes: limit, canTakeDown: who.role !== null })
   } catch (error) {
     console.error("Listing someone's books failed:", error)
     return refuse(503, STARTING)

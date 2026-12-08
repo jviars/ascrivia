@@ -60,9 +60,13 @@ export const CLOUD_COLLECTIONS = [
   // One record per writer for the first-run guide on the desk: whether they hid it, and the steps they did
   // that the circle can't see for itself (lib/server/getting-started.ts). Only the server reads it.
   "gettingStarted",
-  // Books writers upload to read, each only for the one who uploaded it (lib/server/own-books.ts). Their
-  // files are "media" records. Only the server reads them, for their owner.
+  // Books writers upload to read, for the one who uploaded it or, when they share it, the circle
+  // (lib/server/own-books.ts). Their files are "media" records. Only the server reads them.
   "ownBooks",
+  // What each reader keeps about the Library's books (its status, shelves and how far they got) and the
+  // shelves they made (lib/server/library.ts). Only the server reads them, for that reader.
+  "libraryEntries",
+  "shelves",
 ] as const
 
 export type CloudCollection = (typeof CLOUD_COLLECTIONS)[number]

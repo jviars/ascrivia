@@ -1,8 +1,8 @@
 "use client"
 
-// A published book's page, as whoever is reading sees it, chapters and all.
+// A published book's page, as whoever is reading sees it, chapters and all. ?read=1 opens the reader.
 
-import { useRef, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import Link from "next/link"
 import { BookOpen, Heart, PenLine, Trash2 } from "lucide-react"
 import { useBadgeCelebration } from "@/components/community/badge-celebration"
@@ -14,6 +14,7 @@ import { UserAvatar } from "@/components/community/user-avatar"
 import { UserText } from "@/components/community/user-text"
 import { WorkCover } from "@/components/community/work-cover"
 import { EReader } from "@/components/e-reader"
+import { openOnArrival, useLibraryPlace } from "@/components/library/use-library-place"
 import { WritingRecordPanel } from "@/components/writing-record-panel"
 import { Button } from "@/components/ui/button"
 import { Textarea } from "@/components/ui/textarea"
@@ -45,6 +46,11 @@ export function BookPage({ id }: { id: string }) {
   // How far this reader has got, chapter by chapter, sent once per step (opened, finished). The writer
   // only ever sees counts (lib/community/forum-follows.ts).
   const reported = useRef(new Map<string, number>())
+  const library = useLibraryPlace(`work:${id}`)
+  const hasWork = Boolean(work)
+  useEffect(() => {
+    if (hasWork && openOnArrival()) setReading(true)
+  }, [hasWork])
   const reportReading = (input: { chapterId: string; fraction: number }) => {
     if (!work) return
     const step = input.fraction >= 0.9 ? 1 : 0.5
@@ -117,7 +123,7 @@ export function BookPage({ id }: { id: string }) {
             <div className="flex flex-wrap items-center gap-2">
               <Button size="lg" onClick={() => setReading(true)}>
                 <BookOpen />
-                Start reading
+                {library.entry?.fraction ? "Continue reading" : "Start reading"}
               </Button>
               <Button
                 size="lg"
@@ -246,6 +252,7 @@ export function BookPage({ id }: { id: string }) {
         <EReader
           book={{ title: work.title, author: work.author.displayName, chapters: work.work.chapters }}
           progressKey={`book:${work.id}`}
+          library={library}
           onProgress={work.canManage ? undefined : reportReading}
           progressNotice={work.canManage ? undefined : `${work.author.displayName} sees how many readers reach each chapter, never who.`}
           onClose={() => setReading(false)}
