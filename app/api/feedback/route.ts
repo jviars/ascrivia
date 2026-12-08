@@ -8,6 +8,7 @@ import { createId } from "@/lib/cloud/local-db"
 import type { Feedback } from "@/lib/community/types"
 import { getServerDb, serverDbConfigured } from "@/lib/server/db"
 import { slidingWindow } from "@/lib/server/rate-limit"
+import { readUpTo } from "@/lib/server/read-body"
 import { getAuthAdmin } from "@/lib/server/stack"
 import { identify } from "@/lib/server/supabase-admin"
 import { sendSupportEmail, supportMailConfigured } from "@/lib/server/support-mail"
@@ -87,7 +88,10 @@ async function whoSent(request: Request, body: FeedbackRequest) {
 export async function POST(request: Request) {
   let body: FeedbackRequest
   try {
-    body = (await request.json()) as FeedbackRequest
+    // The browser clips what it sends well below this; the details are cut to size below.
+    const sent = await readUpTo(request, 1024 * 1024)
+    if (sent === null) return reply({ ok: false, message: "That was too much to send. Make it shorter and try again." }, 413)
+    body = JSON.parse(sent) as FeedbackRequest
   } catch {
     return reply({ ok: false, message: "That didn't arrive whole. Try sending it again." }, 400)
   }

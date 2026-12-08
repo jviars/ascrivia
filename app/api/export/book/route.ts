@@ -6,6 +6,7 @@ import type { CloudResponse } from "@/lib/cloud/remote-protocol"
 import { BookExportError, exportBook } from "@/lib/server/book-export"
 import { getServerDb } from "@/lib/server/db"
 import { slidingWindow } from "@/lib/server/rate-limit"
+import { readUpTo } from "@/lib/server/read-body"
 import { identify } from "@/lib/server/supabase-admin"
 
 const NO_STORE = { "cache-control": "no-store" }
@@ -35,7 +36,10 @@ export async function POST(request: Request) {
 
   let input: unknown
   try {
-    input = await request.json()
+    // A book's id, the format and the trim: never more than a few hundred bytes.
+    const text = await readUpTo(request, 16 * 1024)
+    if (text === null) return failure(413, "invalid", "The circle’s server didn’t understand that request. Reload the page and try again.")
+    input = JSON.parse(text)
   } catch {
     return failure(400, "invalid", "The circle’s server didn’t understand that request. Reload the page and try again.")
   }

@@ -55,6 +55,11 @@ const COMPACT_AFTER_UPDATES = 400
 const COMPACT_ABOVE_BYTES = 256 * 1024
 // A presence state is a name, a color and a cursor. Anything much larger isn't one.
 const MAX_PRESENCE_STATE = 4096
+// A browser speaks for its own presence only; a few allow for a page that starts its document afresh.
+const MAX_PRESENCE_IDS = 4
+// Someone who stops reading (on purpose, or on a dead line) is let go before what waits for them
+// fills the server's memory: twice the largest message the room sends.
+const MAX_WAITING_BYTES = 2 * MAX_LOAD_BYTES
 // A failed write waits this long before the next try, doubling up to the longest.
 const RETRY_FIRST_MS = 500
 const RETRY_LONGEST_MS = 30_000
@@ -115,7 +120,9 @@ export class Room {
     room.doc.transact(() => {
       for (const update of stored.updates) Y.applyUpdate(room.doc, update, FROM_STORAGE)
     }, FROM_STORAGE)
-    room.seeded = stored.seeded
+    // Stored edits mean the room was filled, even if the store's note of it didn't get written: a
+    // room thought empty would take a saved copy over them.
+    room.seeded = stored.seeded || stored.updates.length > 0
     room.savedRevision = stored.savedRevision
     room.seen = { updateIds: [...stored.updateIds], snapshotVersion: stored.snapshotVersion }
     room.doc.on("update", (update: Uint8Array, origin: unknown) => {
@@ -218,7 +225,7 @@ export class Room {
 
   private receive(socket: WebSocket, message: Uint8Array) {
     const state = this.sockets.get(socket)
-    if (!state) return
+    if (!state || socket.readyState !== socket.OPEN) return
     try {
       const decoder = decoding.createDecoder(message)
       switch (decoding.readVarUint(decoder)) {
@@ -274,20 +281,21 @@ export class Room {
       return
     }
 
-    if (header.t === "saved") {
-      const revision = Number(header.revision)
-      if (!Number.isFinite(revision)) return
-      this.savedRevision = Math.max(this.savedRevision, revision)
-      this.writeMeta()
-      this.broadcast(this.roomMessage({ t: "saved", revision, at: new Date().toISOString(), by: state.user.id }), null)
-    }
+  }
+
+  // The server saved what this room holds at this revision (app/api/cloud), for whoever saved it.
+  saved(revision: number, by: string) {
+    if (this.forgotten || !Number.isFinite(revision)) return
+    this.savedRevision = Math.max(this.savedRevision, revision)
+    this.writeMeta()
+    this.broadcast(this.roomMessage({ t: "saved", revision, at: new Date().toISOString(), by }), null)
   }
 
   // Keeps presence honest: each connection speaks only for its own presence ids, and its name and
   // color always come from its ticket, whatever the browser sent.
   private stampPresence(socket: WebSocket, state: SocketState, update: Uint8Array): Uint8Array | null {
     const entries = decodePresence(update)
-    if (!entries) return null
+    if (!entries || entries.length > MAX_PRESENCE_IDS) return null
     const claimed = new Set<string>()
     for (const [other, otherState] of this.sockets) {
       if (other === socket) continue
@@ -311,6 +319,7 @@ export class Room {
         continue
       }
       if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) continue
+      if (!(key in presence) && Object.keys(presence).length >= MAX_PRESENCE_IDS) continue
       presence[key] = entry.clock
       stamped.push({ ...entry, state: JSON.stringify({ ...(parsed as Record<string, unknown>), user: state.user }) })
     }
@@ -510,6 +519,11 @@ export class Room {
 
   private send(socket: WebSocket, message: Uint8Array) {
     if (socket.readyState !== socket.OPEN) return
+    if (socket.bufferedAmount > MAX_WAITING_BYTES) {
+      this.leave(socket)
+      socket.terminate()
+      return
+    }
     try {
       socket.send(message)
       this.options.counters.bytesOut += message.byteLength

@@ -1183,7 +1183,8 @@ export function WritingApp({ projectId, sprintEventId = null }: WritingAppProps)
     const allIds = Object.keys(project.documents)
     const send = async (sending: QuillProject, sendingState: ProjectState, documentIds: string[], baseRevision: number) => {
       const documents = Object.fromEntries(documentIds.map((id) => [id, sending.documents[id]]))
-      const receipt = await store.saveChanges(projectId, { project: { ...sending, documents }, documentIds: allIds }, { baseRevision })
+      // Writing together, the server tells the room this revision is saved (a browser's word isn't taken).
+      const receipt = await store.saveChanges(projectId, { project: { ...sending, documents }, documentIds: allIds }, { baseRevision, fromRoom: Boolean(roomSession) })
       if (receipt.fingerprint !== stateFingerprint(sendingState)) throw new SaveMismatchError(receipt.revision)
       return { receipt, state: sendingState }
     }

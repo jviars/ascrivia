@@ -374,6 +374,42 @@ async function main() {
     await db.put("media", file("img_new", "new", "image/png"))
     await db.delete("media", "img_new")
     assert.ok(!kept.has(blobKey(`${prefix}img_new`)), "deleting a file removes it from the bucket")
+
+    // A bucket that won't take a file: it's kept in the database instead, and moved once the bucket works.
+    bucket = { ...store, put: async () => Promise.reject(new Error("403 Forbidden")) }
+    await db.put("media", file("img_later", "later", "image/png"))
+    assert.deepEqual((await where()).find((row) => row[0] === "img_later"), ["img_later", false, 5])
+    assert.equal(await text("img_later"), "later")
+    bucket = store
+    // It, and img_old from the backup above.
+    assert.deepEqual(await moveFilesToBucket(sql, store, { prefix }), { moved: 2, left: 0 })
+    assert.deepEqual((await where()).find((row) => row[0] === "img_later"), ["img_later", true, 5])
+  })
+
+  await test("two moves into the bucket at once (two servers during a redeploy) lose nothing, and a file deleted on its way leaves nothing behind", async () => {
+    const prefix = testPrefix()
+    const pause = (ms: number) => new Promise((done) => setTimeout(done, ms))
+    for (const gap of [0, 20]) {
+      const kept = new Map<string, Buffer>()
+      // A bucket a little slow to answer, so the two moves overlap.
+      const store: BlobStore = {
+        put: async (key, bytes) => (await pause(2 + Math.random() * 6), void kept.set(key, Buffer.from(bytes))),
+        get: async (key) => (await pause(2 + Math.random() * 6), kept.get(key) ?? null),
+        delete: async (key) => (await pause(2 + Math.random() * 6), void kept.delete(key)),
+      }
+      for (let index = 0; index < 12; index += 1) {
+        await sql`insert into public.media_blobs (id, owner_id, mime, bytes, size) values (${`${prefix}img_${String(index).padStart(2, "0")}`}, 'u_ada', 'image/png', ${Buffer.from(`picture ${index}`)}, 9)`
+      }
+      const first = moveFilesToBucket(sql, store, { prefix })
+      await pause(gap)
+      const second = moveFilesToBucket(sql, store, { prefix })
+      await sql`delete from public.media_blobs where id = ${`${prefix}img_11`} and bytes is not null`
+      await Promise.all([first, second])
+      const rows = await sql<{ id: string; in_bucket: boolean }[]>`select id, bytes is null as in_bucket from public.media_blobs where starts_with(id, ${prefix})`
+      assert.deepEqual(rows.filter((row) => row.in_bucket && !kept.has(blobKey(row.id))), [], `gap ${gap} ms: every moved file is in the bucket`)
+      assert.deepEqual([...kept.keys()].filter((key) => !rows.some((row) => blobKey(row.id) === key)), [], `gap ${gap} ms: nothing in the bucket without a row`)
+      await sql`delete from public.media_blobs where starts_with(id, ${prefix})`
+    }
   })
 
   await test("usage: the database, each collection, images, and each writer's writing and images", async () => {

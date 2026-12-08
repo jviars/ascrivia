@@ -37,16 +37,29 @@ function FilesNote({ report, onChanged }: { report: UsageReport; onChanged: () =
       setBusy(false)
     }
   }
+  const connected = report.railway?.state === "connected"
   if (files.where === "bucket") {
     return (
-      <p className="border-t border-border/70 pt-4 text-sm">
-        Images and books are kept in {files.source === "railway" ? "the circle’s bucket on Railway" : "the bucket the server is set up with"}
-        {files.bucket ? <> (“{files.bucket}”)</> : null}: <b className="tabular-nums">{formatBytes(storage.bucketBytes)}</b>, not counted in the database above.
-        {stillToMove > 0 ? ` ${formatBytes(stillToMove)} more moves there from the database, a little every five minutes.` : ""}
-      </p>
+      <div className="space-y-2 border-t border-border/70 pt-4 text-sm">
+        <p>
+          Images and books are kept in {files.source === "railway" ? "the circle’s bucket on Railway" : "the bucket the server is set up with"}
+          {files.bucket ? <> (“{files.bucket}”)</> : null}: <b className="tabular-nums">{formatBytes(storage.bucketBytes)}</b>, not counted in the database above.
+          {stillToMove > 0 ? ` ${formatBytes(stillToMove)} more moves there from the database, a little every five minutes.` : ""}
+        </p>
+        {owner && files.problem ? (
+          <p role="status" className="text-warning-text">
+            {files.problem}
+          </p>
+        ) : null}
+        {/* The bucket's keys can be reset on Railway: this checks it, and asks Railway for them again if they changed. */}
+        {owner && files.source === "railway" && connected ? (
+          <Button variant="outline" size="sm" className="min-h-11" disabled={busy} onClick={() => void make()}>
+            {busy ? "Checking the bucket…" : "Check the bucket"}
+          </Button>
+        ) : null}
+      </div>
     )
   }
-  const connected = report.railway?.state === "connected"
   return (
     <div className="space-y-2 border-t border-border/70 pt-4 text-sm">
       <p>

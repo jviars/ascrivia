@@ -24,7 +24,12 @@ export function appsDeps(): AppsServiceDeps {
     env: process.env,
     adminIds: parseAdminIds(process.env.ASCRIVIA_ADMIN_IDS),
     hook: serverApp,
-    emailOf: async (userId) => (await getAuthAdmin().auth.admin.getUserById(userId)).data.user?.email ?? null,
+    emailOf: async (userId) => {
+      const { data, error } = await getAuthAdmin().auth.admin.getUserById(userId)
+      // Only a sign-in that's gone has no address; trouble reaching the sign-in service is tried again later.
+      if (error && error.status !== 404) throw error
+      return data.user?.email ?? null
+    },
     circleName: async () => cleanCircleName(normalizeSiteSettings(await db.get<SiteSettings>("siteSettings", SITE_SETTINGS_ID)).circleName) ?? DEFAULT_CIRCLE_NAME,
   }
 }

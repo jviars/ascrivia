@@ -4,7 +4,7 @@
 // it: the call is signed with a key derived from the server's secret.
 
 import { deleteScheduledAccounts, purgeUnpublished } from "@/lib/community/removal"
-import { forgetRooms } from "@/lib/server/collab-rooms"
+import { forgetRooms, syncRoomAccess } from "@/lib/server/collab-rooms"
 import { getServerDb } from "@/lib/server/db"
 import { tendFileStorage } from "@/lib/server/file-storage"
 import { getAuthAdmin, serverSigningSecret } from "@/lib/server/stack"
@@ -19,6 +19,7 @@ export async function POST(request: Request) {
   const booksGone = await purgeUnpublished(db)
   const accountsGone = await deleteScheduledAccounts(db, {
     forgetRooms,
+    syncRooms: (projectIds) => syncRoomAccess(db, projectIds),
     deleteSignIn: async (userId) => {
       const { error } = await getAuthAdmin().auth.admin.deleteUser(userId)
       if (error && error.status !== 404) throw new Error(`Couldn't close the sign-in of a deleted account: ${error.message}`)

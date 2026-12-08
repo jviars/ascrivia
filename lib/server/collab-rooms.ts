@@ -16,6 +16,10 @@ export async function roomsAffectedBy(db: CloudDb, call: CloudCall, actorId: str
   const [first] = call.args
   if (call.service === "community" && call.method === "saveShare" && typeof first === "string") return [first]
   if (call.service === "projects" && call.method === "trash" && typeof first === "string") return [first]
+  // Someone removed from the circle leaves every room they could write in.
+  if (call.service === "community" && call.method === "adminDeleteAccount" && typeof first === "string") {
+    return (await sharesGrantedTo(db, first)).map((share) => share.projectId)
+  }
   if (call.service === "community" && call.method === "block" && typeof first === "string") {
     const [mine, theirs] = await Promise.all([db.find<Share>("shares", { ownerId: actorId }), sharesGrantedTo(db, actorId)])
     return [...mine, ...theirs]

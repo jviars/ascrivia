@@ -150,14 +150,17 @@ export type SetUpOutcome = "ready" | "made" | "waiting" | "not-connected" | "not
 /**
  * Makes sure the circle has its bucket: on Railway, with Railway connected, it finds or makes the project's
  * bucket named "files", checks it and keeps its details. After a try that didn't work it waits RETRY_MS
- * before trying again by itself; `force` (the owner's button) tries now.
+ * before trying again by itself; `force` (the owner's button) tries now. A bucket it already has is checked
+ * again with `force`, or `recheck` (files wouldn't go in), and its keys asked for again if they stopped working.
  */
-export async function setUpFileStorage(deps: SetUpDeps, options: { force?: boolean } = {}): Promise<SetUpOutcome> {
+export async function setUpFileStorage(deps: SetUpDeps, options: { force?: boolean; recheck?: boolean } = {}): Promise<SetUpOutcome> {
   if (environmentBucket(deps.env)) return "ready"
   const here = railwayIds(deps.env)
   if (!here) return "not-railway"
   const record = await loadRecord(deps.db)
-  if (await savedBucket(deps, record)) return "ready"
+  const saved = await savedBucket(deps, record)
+  if (saved && !options.force && !options.recheck) return "ready"
+  if (saved && (await checkBucket(saved, deps.s3).then(() => true, () => false))) return "ready"
   const now = (deps.now ?? Date.now)()
   if (!options.force && record?.triedAt && now - Date.parse(record.triedAt) < RETRY_MS) return "waiting"
   const access = await railwayAccess(deps.railway).catch(() => null)
@@ -166,10 +169,11 @@ export async function setUpFileStorage(deps: SetUpDeps, options: { force?: boole
   const keep = (change: Partial<FileStorageRecord>) =>
     deps.db.put<FileStorageRecord>("accountSecrets", {
       id: FILE_STORAGE_ID,
-      sealed: null,
+      // A bucket already in use keeps its details until new ones work: its files are only there.
+      sealed: saved ? (record?.sealed ?? null) : null,
       projectId: here.projectId,
       environmentId: here.environmentId,
-      bucket: null,
+      bucket: saved ? saved.bucket : null,
       problem: null,
       triedAt: new Date(now).toISOString(),
       ...change,
@@ -206,10 +210,10 @@ export async function fileStorageView(deps: FilesDeps): Promise<FileStorageView>
   if (fromEnvironment) return { where: "bucket", source: "environment", bucket: fromEnvironment.bucket, problem: null }
   const record = await loadRecord(deps.db)
   const saved = await savedBucket(deps, record)
-  if (saved) return { where: "bucket", source: "railway", bucket: saved.bucket, problem: null }
   const here = railwayIds(deps.env)
   // A problem from another project (a circle restored somewhere new) isn't this one's.
   const problem = record && here && record.projectId === here.projectId ? record.problem : null
+  if (saved) return { where: "bucket", source: "railway", bucket: saved.bucket, problem }
   return { where: "database", source: null, bucket: null, problem }
 }
 
@@ -246,9 +250,12 @@ export async function moveFilesToBucket(sql: postgres.Sql, store: BlobStore, opt
     const back = await store.get(key, row.bytes.length + 1)
     if (!back?.equals(row.bytes)) throw new Error(`The bucket gave back something different for ${entry.id}, so it stays in the database.`)
     const done = await sql`update public.media_blobs set bytes = null where id = ${entry.id} and bytes is not null`
-    // Deleted while it was on its way: the bucket's copy has nothing pointing at it.
-    if (done.count === 0) await store.delete(key).catch(() => undefined)
-    else {
+    if (done.count === 0) {
+      // Deleted while it was on its way, so the bucket's copy has nothing pointing at it; or another move
+      // (a second server during a redeploy) got there first, and the bucket's copy is the only one.
+      const [still] = await sql`select 1 as there from public.media_blobs where id = ${entry.id}`
+      if (!still) await store.delete(key).catch(() => undefined)
+    } else {
       moved += 1
       sent += row.bytes.length
     }

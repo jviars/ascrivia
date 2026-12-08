@@ -184,6 +184,8 @@ export interface ScheduledDeletionOptions {
   // Closes the sign-in once the account is gone (Supabase Auth).
   deleteSignIn?: (userId: string) => Promise<void>
   forgetRooms?: (projectIds: string[]) => void
+  // Tells the rooms of projects the account wrote in, not its own, who may still be in them.
+  syncRooms?: (projectIds: string[]) => void
   at?: number
   limit?: number
 }
@@ -198,9 +200,12 @@ export async function deleteScheduledAccounts(db: CloudDb, options: ScheduledDel
   let gone = 0
   for (const user of due) {
     if (user.house) continue
+    // The sign-in first, so nobody can make the account again halfway through.
+    await options.deleteSignIn?.(user.id)
+    const coWritten = (await sharesGrantedTo(db, user.id)).map((share) => share.projectId)
     const { projectIds } = await deleteAccountData(kernel, user.id, { erasePosts: user.deletionErasesPosts === true })
     options.forgetRooms?.(projectIds)
-    await options.deleteSignIn?.(user.id)
+    options.syncRooms?.(coWritten)
     gone += 1
   }
   return gone

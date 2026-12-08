@@ -37,6 +37,34 @@ jobs:
       - name: Tests
         run: npm test
 
+  # The checks that need a real database, against the same Postgres image a circle runs.
+  postgres:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      - name: Start a database
+        run: |
+          docker build -t ascrivia-db deploy/postgres
+          docker run -d --name ascrivia-test-db -e POSTGRES_PASSWORD=test -p 127.0.0.1:55432:5432 ascrivia-db
+          for _ in $(seq 1 60); do docker exec ascrivia-test-db pg_isready -U postgres -h 127.0.0.1 && exit 0; sleep 2; done
+          docker logs ascrivia-test-db
+          exit 1
+
+      - name: Tests against Postgres
+        env:
+          TEST_DATABASE_URL: postgres://postgres:test@127.0.0.1:55432/postgres
+        run: npm run test:postgres
+
   # A whole circle, as the Railway template makes it (docker-compose.yml, built from this commit's
   # Dockerfile): it must start, bring a brand-new database up to date and reach "set up your circle"
   # on its own, with sign-in answering through the circle's own address.

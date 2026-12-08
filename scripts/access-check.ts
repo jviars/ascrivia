@@ -23,10 +23,14 @@ import { createAccountService, dispatchCloudCall, NOT_IN_CIRCLE } from "../lib/s
 import { MIN_RECOVERY_CODE, RECOVERY_FAILED, RECOVERY_WINDOW_MS, recoverAccount, recoverySetting, safeEqual } from "../lib/server/recovery"
 import { requestResetLink } from "../lib/server/reset-links"
 import { newSpareKeys, normalizeSpareKey, replaceSpareKeys, SPARE_KEY_COUNT, spareKeyHash, spareKeysLeft, spendSpareKey, type SpareKeysRecord } from "../lib/server/spare-keys"
-import { deriveSecret, verifyAccessToken } from "../lib/server/stack"
+import { deriveSecret, serverSigningSecret, verifyAccessToken } from "../lib/server/stack"
+import { readSigned, SIGNING_LABELS } from "../lib/signing"
 import { TERMS_VERSION } from "../lib/terms"
 
 const results: { name: string; error?: string }[] = []
+
+// Reset tokens are signed with the server's secret, as on a circle.
+process.env.JWT_SECRET ??= "super-secret-jwt-token-with-at-least-32-characters-long"
 
 async function test(name: string, run: () => void | Promise<void>) {
   try {
@@ -505,7 +509,7 @@ async function main() {
     const worked = await recover(" MARA@example.com ", " mowing season starts in april ")
     assert.ok(worked.ok)
     if (worked.ok) {
-      assert.match(worked.tokenHash, /^hashed-token-/)
+      assert.match((await readSigned(serverSigningSecret(), SIGNING_LABELS.resetLink, worked.tokenHash)) ?? "", /^hashed-token-/)
       assert.equal(worked.left, null)
     }
     assert.equal(auth.links.length, 1)
@@ -557,7 +561,10 @@ async function main() {
     const { db, auth, deps } = world()
     assert.ok((await createOwner(deps, SETUP)).ok)
     const link = await recoveryLink(deps.admin, `${BASE}/`, "Mara@Example.com")
-    assert.equal(link, `${BASE}/reset-password?token_hash=${auth.links.at(-1)?.hash}&type=recovery`)
+    const token = new URL(link ?? "").searchParams.get("token_hash")
+    assert.equal(link, `${BASE}/reset-password?token_hash=${encodeURIComponent(token ?? "")}&type=recovery`)
+    // The circle's signature is on it, so the gateway lets it through (server/sign-in-guard.ts).
+    assert.equal(await readSigned(serverSigningSecret(), SIGNING_LABELS.resetLink, token), auth.links.at(-1)?.hash)
     assert.equal(await recoveryLink(deps.admin, BASE, "nobody@example.com"), null)
 
     const sent: { to: unknown; subject: string; text: string }[] = []
@@ -575,7 +582,7 @@ async function main() {
     assert.equal(sent.length, 1)
     assert.equal(sent[0].to, "mara@example.com")
     assert.match(sent[0].subject, /Choose a new password for The Tuesday Writers/)
-    assert.match(sent[0].text, new RegExp(`${BASE}/reset-password\\?token_hash=hashed-token-\\d+&type=recovery`))
+    assert.match(sent[0].text, new RegExp(`${BASE}/reset-password\\?token_hash=[\\w.-]+&type=recovery`))
     // Without email it says so, the same way for every address, and names who to ask.
     const offKnown = await ask("mara@example.com", false)
     const offUnknown = await ask("nobody@example.com", false)

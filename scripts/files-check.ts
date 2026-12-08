@@ -16,7 +16,7 @@ import { backUpFiles, fileBackupKey, recoverFile, type BackupFileSource } from "
 import { S3Client, signRequest, type S3Config, type S3Send } from "../lib/server/backups/s3"
 import { bucketConfig, environmentBucket, fileStorageView, FILE_STORAGE_ID, RETRY_MS, setUpFileStorage, type SetUpDeps } from "../lib/server/files"
 import type { OutboundOptions, OutboundResponse } from "../lib/server/outbound"
-import { addOwnBook, bookFormatOf, cleanReaderBook, deleteOwnBook, listOwnBooks, MAX_BOOK_BYTES, ownBookFile, titleFromFileName } from "../lib/server/own-books"
+import { addOwnBook, bookFormatOf, cleanReaderBook, deleteOwnBook, listOwnBooks, MAX_BOOK_BYTES, MAX_DATABASE_BOOK_BYTES, ownBookFile, titleFromFileName } from "../lib/server/own-books"
 import { deriveSecret } from "../lib/server/stack"
 
 const results: { name: string; error?: string }[] = []
@@ -296,6 +296,33 @@ async function main() {
     }
   })
 
+  await test("a bucket whose keys were reset on Railway gets its new keys when it's checked, and keeps its old ones until then", async () => {
+    const db = createMemoryDb()
+    const world: RailwayWorld = { buckets: [], made: [], credentials: credentialsFor(BUCKET) }
+    const start = Date.now()
+    try {
+      await connect(db, world)
+      assert.equal(await setUpFileStorage(setUp(db, fakeBucket(), ENV, start)), "made")
+      const rekeyed = { ...BUCKET, accessKeyId: "tid_new", secretAccessKey: "tsec_new" }
+      const later = start + RETRY_MS + 1
+      hush()
+      assert.equal(await setUpFileStorage(setUp(db, fakeBucket(rekeyed), ENV, later)), "ready", "without a check, the saved keys are used")
+      // Railway can't say just now: the bucket keeps the keys it had, and says what went wrong.
+      world.credentials = () => []
+      assert.equal(await setUpFileStorage(setUp(db, fakeBucket(rekeyed), ENV, later), { recheck: true }), "failed")
+      assert.deepEqual((await bucketConfig(setUp(db, fakeBucket(rekeyed))))?.config, BUCKET)
+      assert.match((await fileStorageView(setUp(db, fakeBucket(rekeyed)))).problem ?? "", /hasn’t given out its keys/)
+      world.credentials = credentialsFor(rekeyed)
+      assert.equal(await setUpFileStorage(setUp(db, fakeBucket(rekeyed), ENV, later + 1), { force: true }), "made")
+      speak()
+      assert.deepEqual((await bucketConfig(setUp(db, fakeBucket(rekeyed))))?.config, rekeyed)
+      assert.equal(await setUpFileStorage(setUp(db, fakeBucket(rekeyed), ENV, later + 2), { force: true }), "ready", "keys that work are kept")
+    } finally {
+      speak()
+      globalThis.fetch = realFetch
+    }
+  })
+
   await test("a bucket that gives back something else isn't used", async () => {
     const db = createMemoryDb()
     const bucket = fakeBucket()
@@ -411,6 +438,10 @@ async function main() {
     await assert.rejects(addOwnBook(deps, { file: new Blob([PDF, Buffer.alloc(MAX_BOOK_BYTES.database)]), fileName: "a.pdf" }), /bigger than the 15 MB/)
     await assert.rejects(addOwnBook(deps, { file: new Blob([ZIP]), fileName: "a.epub" }), /text didn’t arrive/, "an EPUB comes with its text")
     assert.equal((await db.find("media", {})).length, 0, "nothing kept from any of those")
+    // Without a bucket, the whole circle's books share the database's room.
+    await db.put("ownBooks", { id: "book_other", ownerId: "usr_b", bytes: MAX_DATABASE_BOOK_BYTES - 1024 })
+    await assert.rejects(addOwnBook(deps, { file: new Blob([PDF, Buffer.alloc(2048)]), fileName: "a.pdf" }), /fill the room the database has/)
+    assert.ok(await addOwnBook({ ...deps, hasBucket: true }, { file: new Blob([PDF, Buffer.alloc(2048)]), fileName: "a.pdf" }), "a bucket has room")
   })
 
   /* ---------- reading an EPUB, as the browser does ---------- */

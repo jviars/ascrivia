@@ -192,6 +192,8 @@ export async function post(chat: Chat, request: ChatRequest, options: PostOption
 }
 
 // A chat that took a line, written down while another chat hasn't, so the second try doesn't post it again.
+const HOLD_MS = 60 * 60 * 1000
+
 const markerId = (key: string, chat: Chat) => `chat-sent:${key}:${chat.id}`
 
 interface MarkerRecord extends CloudRecord {
@@ -202,7 +204,7 @@ interface MarkerRecord extends CloudRecord {
  * Posts an event the circle wrote to every chat, if the owner chose to post that kind of news. If a chat refuses it,
  * the rest still get it. A refusal that may pass (the service is busy or didn't answer) makes an AppProblem with the
  * owner's words, so the outbox tries again in a minute; the chats that took it are remembered, so only the others are
- * tried. If every refusal is for good, the outbox is not held: a GiveUp with the owner's words for the first one marks
+ * tried, for an hour after the event at most. If every refusal is for good (or that hour is up), the outbox is not held: a GiveUp with the owner's words for the first one marks
  * the app and tells the owner, and moves on to the next line. Resolves true when a chat took the line.
  */
 export async function deliverChat(event: OutboxEvent, context: DeliverContext, options: PostOptions = {}): Promise<boolean | void> {
@@ -227,7 +229,10 @@ export async function deliverChat(event: OutboxEvent, context: DeliverContext, o
     else refusals.push(result)
   }
   const again = refusals.find((refusal) => refusal.retry)
-  if (again) {
+  // A chat that keeps not answering holds the circle's news back for an hour at most; then this line is
+  // let go like a refusal for good, and the owner is told.
+  const heldFor = (context.now ?? Date.now)() - Date.parse(event.at)
+  if (again && !(heldFor > HOLD_MS)) {
     for (const chat of took) await context.db.put("accountSecrets", { id: markerId(context.idempotencyKey, chat), kind: "chat-sent" } satisfies MarkerRecord)
     throw new AppProblem(again.words)
   }

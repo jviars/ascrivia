@@ -207,7 +207,8 @@ export function createLocalCommunityApi(db: CloudDb, getActorId: () => string | 
 
   // Published books without their chapter text.
   const workListings = (where: CloudWhere) => db.query<PublishedWork>("published", { where, limit: QUERY_LIMIT, listing: true })
-  const workListing = async (workId: string) => (await db.query<PublishedWork>("published", { where: { id: workId }, limit: 1, listing: true }))[0] ?? null
+  const workListing = async (workId: string) =>
+    typeof workId === "string" ? ((await db.query<PublishedWork>("published", { where: { id: workId }, limit: 1, listing: true }))[0] ?? null) : null
   const workListingsByIds = async (ids: string[]) => {
     const works = await kernel.inChunks(ids, (chunk) => db.query<PublishedWork>("published", { where: { id: { in: chunk } }, limit: chunk.length, listing: true }))
     return new Map(works.map((work) => [work.id, work]))
@@ -501,13 +502,14 @@ export function createLocalCommunityApi(db: CloudDb, getActorId: () => string | 
     await db.delete("unpublished", work.id)
   }
 
-  // An account and everything in it (lib/community/removal.ts), then its sign-in, at once: the circle's
-  // owner removing someone. The writing goes first, so if anything stops partway, asking again finishes.
+  // An account's sign-in, then everything in it (lib/community/removal.ts), at once: the circle's owner
+  // removing someone. The sign-in goes first, so they can't make the account again while it's removed;
+  // if anything stops partway, asking again finishes (a sign-in already gone counts as closed).
   const deleteAccount = async (user: User, confirmHandle: unknown, whose: "your" | "their", erasePosts: boolean) => {
     await checkDeletable(user, confirmHandle, whose)
+    await options.deleteSignIn?.(user.id)
     const { projectIds } = await deleteAccountData(kernel, user.id, { erasePosts })
     options.forgetRooms?.(projectIds)
-    await options.deleteSignIn?.(user.id)
   }
 
   // The keepsake check: every keepsake against the writer's stats, keeping the ones earned just now.
@@ -603,8 +605,10 @@ export function createLocalCommunityApi(db: CloudDb, getActorId: () => string | 
         if (shown(next) !== shown(user)) throw forbidden(suspendedMessage(suspension))
       }
 
-      await db.put("users", next)
-      return next
+      // Only what changed, so a suspension or a deletion written meanwhile stays.
+      const changed = Object.fromEntries(Object.entries(next).filter(([field, value]) => value !== user[field as keyof User]))
+      if (!(await db.commit({ collection: "users", id: actorId, patch: changed }))) throw new CommunityError("signed-out", "This account no longer exists. Sign in again.")
+      return (await db.get<User>("users", actorId)) ?? next
     },
 
     // Profiles are for the circle's members: someone signed out sees none.
@@ -714,9 +718,12 @@ export function createLocalCommunityApi(db: CloudDb, getActorId: () => string | 
       const mime = blob instanceof Blob ? imageTypeOf(new Uint8Array(await blob.slice(0, 12).arrayBuffer())) : null
       if (!mime || !IMAGE_TYPES.has(mime)) throw invalid("Use a JPEG, PNG, or WebP image.")
       if (blob.size > MAX_IMAGE_BYTES) throw invalid("That image is too large.")
-      await kernel.assertPace("media", "ownerId", actorId, HOUR, PACE.imagesPerHour, "That's a lot of images in an hour. Try again a little later.")
-      // Images only: books uploaded to read keep their files here too, and count against their own limit.
-      if ((await db.count("media", { ownerId: actorId, mime: { in: [...IMAGE_TYPES] } })) >= PACE.imagesInAll) {
+      // Images only: books uploaded to read keep their files here too, and count against their own limits.
+      const images = { ownerId: actorId, mime: { in: [...IMAGE_TYPES] } }
+      if ((await db.count("media", { ...images, createdAt: { gte: new Date(Date.now() - HOUR).toISOString() } })) >= PACE.imagesPerHour) {
+        throw new CommunityError("slow-down", "That's a lot of images in an hour. Try again a little later.")
+      }
+      if ((await db.count("media", images)) >= PACE.imagesInAll) {
         throw new CommunityError("slow-down", "Your account has as many images as it can hold. Ask the circle's owner if you need more room.")
       }
       const media: MediaRecord = {
@@ -852,19 +859,24 @@ export function createLocalCommunityApi(db: CloudDb, getActorId: () => string | 
       for (const share of shares) {
         const grant = share.grants.find((entry) => entry.userId === actorId)
         if (!grant || blocked.has(share.ownerId)) continue
-        // Counting a whole book's chapters means building it; chosen chapters are already counted.
-        const record = share.chapterIds ? await loadProjectListing(db, share.projectId) : await loadProject(db, share.projectId)
-        if (!record || record.deletedAt) continue
-        views.push({
-          shareId: share.id,
-          // Co-writers and editors open the project itself; readers open the shared book.
-          projectId: writesIn(grant.role) ? share.projectId : null,
-          owner: cardFrom(users, share.ownerId),
-          projectName: record.project.metadata.name,
-          role: grant.role,
-          chapterCount: share.chapterIds?.length ?? listShareableChapters(record.project).length,
-          updatedAt: record.updatedAt,
-        })
+        try {
+          // Counting a whole book's chapters means building it; chosen chapters are already counted.
+          const record = share.chapterIds ? await loadProjectListing(db, share.projectId) : await loadProject(db, share.projectId)
+          if (!record || record.deletedAt) continue
+          views.push({
+            shareId: share.id,
+            // Co-writers and editors open the project itself; readers open the shared book.
+            projectId: writesIn(grant.role) ? share.projectId : null,
+            owner: cardFrom(users, share.ownerId),
+            projectName: record.project.metadata.name,
+            role: grant.role,
+            chapterCount: share.chapterIds?.length ?? listShareableChapters(record.project).length,
+            updatedAt: record.updatedAt,
+          })
+        } catch (error) {
+          // One book that can't be read leaves the others listed.
+          console.error(`Ascrivia couldn't list the shared book ${share.id}:`, error)
+        }
       }
       return views.sort((left, right) => right.updatedAt.localeCompare(left.updatedAt))
     },
@@ -954,11 +966,12 @@ export function createLocalCommunityApi(db: CloudDb, getActorId: () => string | 
 
     async getPublishedForProject(projectId) {
       const actorId = requireActor()
-      await loadWritableProject(projectId, actorId)
-      const works = await workListings({ projectId })
+      // The stored id from here on, never what the browser sent.
+      const { id } = await loadWritableProject(projectId, actorId)
+      const works = await workListings({ projectId: id })
       if (works[0]) return works[0]
       // One unpublished lately, which comes back as it was if published again.
-      return (await db.query<UnpublishedWork>("unpublished", { where: { projectId }, limit: 1 }))[0] ?? null
+      return (await db.query<UnpublishedWork>("unpublished", { where: { projectId: id }, limit: 1 }))[0] ?? null
     },
 
     async publish(projectId, input) {
@@ -1388,7 +1401,8 @@ export function createLocalCommunityApi(db: CloudDb, getActorId: () => string | 
       const users = await loadUsers(challenges.map((challenge) => challenge.ownerId))
       const today = todayKey()
       return challenges
-        .filter((challenge) => !blocked.has(challenge.ownerId))
+        // One kept before its dates were checked as text is passed over rather than breaking the board.
+        .filter((challenge) => !blocked.has(challenge.ownerId) && typeof challenge.startsOn === "string" && typeof challenge.endsOn === "string")
         .map((challenge) => toChallengeView(challenge, users, entries, viewerId, canRemove, today))
         .sort((left, right) => statusOrder(left.status) - statusOrder(right.status) || left.challenge.startsOn.localeCompare(right.challenge.startsOn))
     },
@@ -1427,7 +1441,10 @@ export function createLocalCommunityApi(db: CloudDb, getActorId: () => string | 
       if (!title) throw invalid("Give the challenge a name.")
       const target = Math.round(Number(input.target))
       if (!Number.isFinite(target) || target < 100 || target > MAX_CHALLENGE_TARGET) throw invalid("Set a goal between 100 and 1,000,000 words.")
-      if (!DAY_KEY.test(String(input.startsOn)) || !DAY_KEY.test(String(input.endsOn))) throw invalid("Choose a start and an end date.")
+      // Strings only: a list holding one date would pass the pattern and break the board when listed.
+      if (typeof input.startsOn !== "string" || typeof input.endsOn !== "string" || !DAY_KEY.test(input.startsOn) || !DAY_KEY.test(input.endsOn)) {
+        throw invalid("Choose a start and an end date.")
+      }
       if (input.endsOn < input.startsOn) throw invalid("The challenge has to end after it starts.")
       if (addDays(input.startsOn, MAX_CHALLENGE_DAYS) < input.endsOn) throw invalid("Challenges can run for up to a year.")
       // A day's leeway: the server's day can be ahead of or behind the writer's own.

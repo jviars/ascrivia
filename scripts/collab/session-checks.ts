@@ -221,6 +221,22 @@ export async function runSessionChecks(check: Check, helpers: Helpers) {
       await waitForSame()
     })
 
+    await check("a page someone just added keeps its text when the other writer types before their app has it", async () => {
+      const text = "<p>A whole imported chapter that Maya brought in.</p>"
+      cowriter.change((state) => ({
+        ...state,
+        documents: { ...state.documents, "doc-imported": { ...state.documents[pageId], content: text, wordCount: 8 } },
+        tree: [...state.tree, { id: "doc-imported", label: "Imported", type: "document" }] as LocalProjectState["tree"],
+      }))
+      // Theo's browser has heard of the page, but the room hasn't handed it to his app yet.
+      await waitFor("Theo's browser hearing of the page", () => (owner.session as unknown as { pageKeys: Map<string, unknown> }).pageKeys.has("doc-imported"))
+      assert.equal(owner.state.documents["doc-imported"], undefined)
+      owner.change((state) => ({ ...state, documents: { ...state.documents, [pageId]: { ...state.documents[pageId], content: "<p>Once there was a lamp. And a keeper.</p>" } } }))
+      await waitFor("the page reaching Theo's app", () => owner.state.documents["doc-imported"]?.content === text)
+      await waitForSame()
+      assert.equal(cowriter.session.readPage("doc-imported"), text)
+    })
+
     await check("when the owner leaves, the co-writer takes over saving", async () => {
       owner.close()
       await waitFor("Maya saves now", () => cowriter.session.isScribe() && cowriter.session.peers().length === 0)

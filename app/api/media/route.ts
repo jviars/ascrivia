@@ -5,6 +5,7 @@ import type { ImageKind } from "@/lib/community/api"
 import { createLocalCommunityApi } from "@/lib/community/local-api"
 import { toWireError } from "@/lib/cloud/remote-protocol"
 import { getServerDb } from "@/lib/server/db"
+import { readFormUpTo } from "@/lib/server/read-body"
 import { identify } from "@/lib/server/supabase-admin"
 
 const KINDS = new Set<ImageKind>(["avatar", "banner", "moodboard", "cover"])
@@ -19,11 +20,15 @@ export async function POST(request: Request) {
     )
   }
 
-  let form: FormData
+  let form: FormData | null
   try {
-    form = await request.formData()
+    // An image is at most 3 MB (lib/community/local-api.ts); the form around it adds a little.
+    form = await readFormUpTo(request, 4 * 1024 * 1024)
   } catch {
     return Response.json({ ok: false, error: { kind: "Error", code: "invalid", message: "That upload didn't arrive whole." }, changed: [] }, { status: 400, headers: NO_STORE })
+  }
+  if (!form) {
+    return Response.json({ ok: false, error: { kind: "Error", code: "invalid", message: "That image is too large." }, changed: [] }, { status: 413, headers: NO_STORE })
   }
   const file = form.get("file")
   const kind = String(form.get("kind") ?? "") as ImageKind

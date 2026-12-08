@@ -1087,6 +1087,12 @@ async function main() {
     await attempt()
     assert.deepEqual(flaky.wires.slice(3).map((wire) => new URL(wire.url).hostname), ["hooks.slack.com"], "only Slack was tried again")
     assert.equal((await db.find("accountSecrets", { kind: "chat-sent" })).length, 0, "and nothing is left over")
+    // A chat still down an hour after the news lets that line go, and the owner is told, so it holds nothing back after it.
+    const down = internet((wire) => (wire.url.includes("hooks.slack.com") ? 500 : 204))
+    const anHourOn = { ...d, now: () => Date.parse(at) + 61 * 60 * 1000 }
+    const late = deliverChat(thread, context(anHourOn, "webhook", config(chats.slice(0, 3)), "webhook/threads:thr_1@late"), { send: down.send, resolve })
+    await assert.rejects(late, (error: Error) => error instanceof GiveUp && error.tellOwner && /Slack/.test(error.message))
+    assert.equal((await db.find("accountSecrets", { kind: "chat-sent" })).length, 0)
     // A web hook that points inside is never connected to, and the owner reads why.
     const inside = { ...chatsByKind.json, url: "https://inside.example.com/x" }
     const stand = internet()

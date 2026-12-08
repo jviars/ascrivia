@@ -16,6 +16,8 @@ interface Held {
   store?: { at: number; value: BlobStore | null }
   // Recovering locks and unlocks with scrypt (128 MiB each), so one at a time.
   recovering?: Promise<unknown>
+  // The housekeeping, the owner's button and connecting Railway each tend the bucket: one at a time.
+  tending?: Promise<unknown>
   // Files no backup had, so a missing picture doesn't ask the backup storage every time it's shown.
   notInBackups?: Map<string, number>
 }
@@ -44,15 +46,33 @@ export const forgetFileStore = () => {
   held().store = undefined
 }
 
-/** The housekeeping's part: make the bucket if it's time to, then move a few files into it. */
-export async function tendFileStorage(options: { force?: boolean } = {}): Promise<{ outcome: SetUpOutcome; moved: number; left: number }> {
+/** The housekeeping's part: make the bucket if it's time to, then move a few files into it. One at a time. */
+export function tendFileStorage(options: { force?: boolean } = {}): Promise<{ outcome: SetUpOutcome; moved: number; left: number }> {
+  const state = held()
+  const run = () => tend(options)
+  const next = (state.tending ?? Promise.resolve()).then(run, run)
+  state.tending = next.catch(() => undefined)
+  return next
+}
+
+async function tend(options: { force?: boolean }): Promise<{ outcome: SetUpOutcome; moved: number; left: number }> {
   const deps = fileDeps()
-  const outcome = await setUpFileStorage({ ...deps, railway: { db: deps.db, keyHex: deriveSecret("railway-access"), env: process.env } }, options)
-  if (outcome === "made") forgetFileStore()
+  const setUp = async (how: { force?: boolean; recheck?: boolean }) => {
+    const outcome = await setUpFileStorage({ ...deps, railway: { db: deps.db, keyHex: deriveSecret("railway-access"), env: process.env } }, how)
+    if (outcome === "made") forgetFileStore()
+    return outcome
+  }
+  const outcome = await setUp(options)
   const store = await serverFileStore()
   if (!store) return { outcome, moved: 0, left: 0 }
-  const { moved, left } = await moveFilesToBucket(sharedSql(), store)
-  return { outcome, moved, left }
+  try {
+    const { moved, left } = await moveFilesToBucket(sharedSql(), store)
+    return { outcome, moved, left }
+  } catch (error) {
+    // Files that wouldn't go in: the bucket's keys may have changed, so they're checked and asked for again.
+    await setUp({ recheck: true }).catch(() => undefined)
+    throw error
+  }
 }
 
 /** A file's bytes from the Backups app's copy, when the app is set up; null otherwise. */

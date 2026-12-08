@@ -2,6 +2,7 @@
 // store when its first writer arrives (only once, however many arrive together), stays while anyone
 // is in it, and leaves memory a little after the last one goes.
 
+import { TICKET_LIFETIME_MS } from "../../lib/collab/ticket"
 import type { RoomStats } from "../../lib/server/room-registry"
 import { Room, type RoomCounters } from "./room"
 import type { RoomStore } from "./store"
@@ -19,6 +20,9 @@ export class OpenRooms {
   // Projects deleted for good while this server runs: their rooms don't open again. Tickets last two
   // minutes and a deleted project gets no new ones, so this only has to outlast those.
   private readonly forgotten = new Set<string>()
+  // When who may write in a project last changed: a ticket made before then is asked to be made again,
+  // so someone just removed can't come back in on one they already held.
+  private readonly accessChanged = new Map<string, number>()
   private readonly counters: RoomCounters = { bytesIn: 0, bytesOut: 0 }
   private readonly since = new Date().toISOString()
   private readonly options: RegistryOptions
@@ -29,6 +33,12 @@ export class OpenRooms {
 
   isForgotten(projectId: string) {
     return this.forgotten.has(projectId)
+  }
+
+  // Whether a ticket that runs out at `exp` was made before the project's access last changed.
+  madeBeforeAccessChanged(projectId: string, exp: number) {
+    const changed = this.accessChanged.get(projectId)
+    return changed !== undefined && exp - TICKET_LIFETIME_MS <= changed
   }
 
   // The project's room, loaded from the store if it isn't open yet.
@@ -59,9 +69,17 @@ export class OpenRooms {
   }
 
   setAccess(projectId: string, allowedUserIds: string[]) {
+    const now = Date.now()
+    // Changes older than any ticket still running are forgotten.
+    for (const [id, at] of this.accessChanged) if (now - at > TICKET_LIFETIME_MS) this.accessChanged.delete(id)
+    this.accessChanged.set(projectId, now)
     const open = this.rooms.get(projectId)
     if (!open) return
     void open.then((room) => room.setAccess(allowedUserIds)).catch(() => {})
+  }
+
+  saved(projectId: string, revision: number, by: string) {
+    void this.rooms.get(projectId)?.then((room) => room.saved(revision, by)).catch(() => {})
   }
 
   // Lets everyone in these projects' rooms go and erases what the rooms stored, open or not.

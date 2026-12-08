@@ -19,6 +19,8 @@ export interface RoomStats {
 export interface RoomRegistry {
   // Who may still be in a project's room: its owner and co-writers. The room lets anyone else go.
   setAccess(projectId: string, allowedUserIds: string[]): void
+  // The project was saved from what its room holds, at this revision, by this writer.
+  saved(projectId: string, revision: number, by: string): void
   // Lets everyone in each project's room go and erases what the room kept, for projects deleted for
   // good. Works whether or not the room is open.
   forget(projectIds: string[]): Promise<void>

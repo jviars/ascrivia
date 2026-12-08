@@ -7,6 +7,7 @@ import { getServerDb } from "@/lib/server/db"
 import { serverFileStore } from "@/lib/server/file-storage"
 import { addOwnBook, listOwnBooks, MAX_BOOK_BYTES, MAX_TEXT_BYTES } from "@/lib/server/own-books"
 import { slidingWindow } from "@/lib/server/rate-limit"
+import { readFormUpTo } from "@/lib/server/read-body"
 
 export const dynamic = "force-dynamic"
 
@@ -36,16 +37,15 @@ export async function POST(request: Request) {
     if (who instanceof Response) return who
     if (perAccount(`own-books:${who.userId}`)) return refuse(429, TOO_MANY)
     const limit = await maxBytes()
-    // The file, an EPUB's text, and the form around them; anything far past that isn't a book this circle takes.
-    if (Number(request.headers.get("content-length") ?? 0) > limit + MAX_TEXT_BYTES + 1024 * 1024) {
-      return refuse(413, `That book is bigger than the ${Math.round(limit / (1024 * 1024))} MB this circle takes.`)
-    }
-    let form: FormData
+    const tooBig = () => refuse(413, `That book is bigger than the ${Math.round(limit / (1024 * 1024))} MB this circle takes.`)
+    let form: FormData | null
     try {
-      form = await request.formData()
+      // The file, an EPUB's text, and the form around them; anything far past that isn't a book this circle takes.
+      form = await readFormUpTo(request, limit + MAX_TEXT_BYTES + 1024 * 1024)
     } catch {
       return refuse(400, "That book didn’t arrive whole. Try again.")
     }
+    if (!form) return tooBig()
     const file = form.get("file")
     if (!(file instanceof Blob)) return refuse(400, "Choose an EPUB or a PDF.")
     const textPart = form.get("text")

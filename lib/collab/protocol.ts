@@ -34,8 +34,7 @@ export type ClientRoomMessage =
   // Fill the room from the saved project at this revision. The payload is the Yjs update that does it.
   // The room takes it only if it is empty, or if it's out of date and nobody else is in it.
   | { t: "load"; revision: number }
-  // This revision of the project is now saved to the account.
-  | { t: "saved"; revision: number }
+
 
 // Close codes. A ticket that didn't check out means "fetch a new ticket and try again"; the others stop.
 export const CLOSE_TICKET = 4401

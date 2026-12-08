@@ -13,7 +13,8 @@
 
 import { BROWSER_AUTH_KEY } from "../lib/cloud/config"
 import { AUTH_PREFIX } from "../lib/server/stack"
-import { isGuessable, readUpTo } from "./sign-in-guard"
+import { readUpTo } from "../lib/server/read-body"
+import { isGuessable } from "./sign-in-guard"
 
 export interface AuthGatewayOptions {
   // Where the sign-in service answers (SUPABASE_AUTH_URL).
@@ -23,7 +24,7 @@ export interface AuthGatewayOptions {
   // The visitor's address, as this deployment's proxy gave it (server/visitor.ts).
   visitor: string
   // Counts wrong passwords per account (server/sign-in-guard.ts).
-  guard?: (request: Request, send: (request: Request) => Promise<Response>) => Promise<Response>
+  guard?: (request: Request, send: (request: Request) => Promise<Response>, visitor: string) => Promise<Response>
   fetch?: typeof fetch
 }
 
@@ -134,7 +135,7 @@ export async function authGateway(request: Request, options: AuthGatewayOptions)
   // Guessable sign-ins are spotted under any spelling of their path, as the refusals are.
   const routed = new URL(url)
   routed.pathname = AUTH_PREFIX + routedPath(url.pathname)
-  if (options.guard && isGuessable(request.method, routed, AUTH_PREFIX)) return options.guard(request, send)
+  if (options.guard && isGuessable(request.method, routed, AUTH_PREFIX)) return options.guard(request, send, options.visitor)
   if (request.method.toUpperCase() === "PUT" && routedPath(url.pathname).replace(/\/$/, "") === "/user") {
     const checked = await onlyPasswordChange(request)
     return checked instanceof Response ? checked : send(checked)

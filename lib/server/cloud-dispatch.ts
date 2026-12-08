@@ -165,6 +165,13 @@ export async function dispatchCloudCall(input: unknown, context: DispatchContext
   }
   const target = services[input.service]() as unknown as Record<string, (...args: unknown[]) => Promise<unknown>>
   try {
+    // A removed account's sign-in can outlive it for up to an hour: only the account calls answer it,
+    // and ensureProfile won't make the account again once the sign-in is closed.
+    const { identity } = context
+    const forAccount = input.service === "account" || SIGNED_OUT_CALLS.has(`${input.service}.${input.method}`)
+    if (identity && !forAccount && !(await context.db.get<User>("users", identity.userId))) {
+      return { ok: false, error: toWireError(signedOutError(input.service)), changed: [] }
+    }
     const value = await target[input.method](...input.args)
     return { ok: true, value: value === undefined ? null : value, changed: changed() }
   } catch (error) {

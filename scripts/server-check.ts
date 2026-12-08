@@ -55,7 +55,8 @@ const recordingFetch = (reply: (request: Request) => Response | Promise<Response
 async function main() {
   const { anonKey, apiKey, collabTicketSecret, deriveSecret, routedFetch, serverSigningSecret, serviceRoleKey, verifyAccessToken, platformOf } = await import("../lib/server/stack")
   const { authGateway, refusal } = await import("../server/auth-gateway")
-  const { createSignInGuard, GUESSES } = await import("../server/sign-in-guard")
+  const { ACCOUNT_GUESSES, createSignInGuard, GUESSES } = await import("../server/sign-in-guard")
+  const { signValue, SIGNING_LABELS } = await import("../lib/signing")
   const { secureResponse } = await import("../server/security")
   const { visitorIp } = await import("../server/visitor")
   const { cronMatches } = await import("../server/cron")
@@ -297,30 +298,55 @@ async function main() {
     assert.equal(upstream.calls.length, reached, "a paused account's attempts never reach the sign-in service")
     // Another spelling of the path is guarded the same way.
     assert.equal((await signIn("mara@example.com", "right", "/auth/v1//token?grant_type=password")).status, 429)
-    // Someone else signs in as usual.
+    // So is a trailing slash, which the sign-in service ignores, and a dotted capital I, which it lowercases to i.
+    assert.equal((await signIn("mara@example.com", "right", "/auth/v1/token/?grant_type=password")).status, 429)
+    assert.equal((await signIn("MARA@example.com".replace("I", "\u0130"), "right")).status, 429)
+    // Someone else signs in as usual, and so does Mara from her own address: a stranger can't keep her out.
     assert.equal((await signIn("ivo@example.com", "right")).status, 200)
+    const fromHome = { ...options, visitor: "5.6.7.8" }
+    assert.equal((await authGateway(gatewayRequest("/auth/v1/token?grant_type=password", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email: "mara@example.com", password: "right" }) }), fromHome)).status, 200)
     // Fifteen minutes on, the account can sign in again.
     clock += 15 * 60 * 1000 + 1
     assert.equal((await signIn("mara@example.com", "right")).status, 200)
+    // Guesses from many addresses add up: past ACCOUNT_GUESSES the account pauses for everyone.
+    for (let attempt = 0; attempt < ACCOUNT_GUESSES; attempt += 1) {
+      const from = { ...options, visitor: `10.0.0.${attempt}` }
+      await authGateway(gatewayRequest("/auth/v1/token?grant_type=password", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email: "mara@example.com", password: "wrong" }) }), from)
+    }
+    assert.equal((await authGateway(gatewayRequest("/auth/v1/token?grant_type=password", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email: "mara@example.com", password: "right" }) }), fromHome)).status, 429)
   })
 
-  await test("the guard reads fields the way the sign-in service does, and lets emailed links through", async () => {
-    const guard = createSignInGuard(() => NOW)
+  await test("the guard reads fields the way the sign-in service does, and lets only the circle's own links through", async () => {
+    const LINK_SECRET = "link-secret"
+    const guard = createSignInGuard(() => NOW, () => LINK_SECRET)
     const upstream = recordingFetch(() => Response.json({ ok: true }))
     const options = { upstream: "http://auth:9999", anonKey: ANON, visitor: "1.2.3.4", guard, fetch: upstream.fetch }
     const post = (path: string, body: unknown) =>
       authGateway(gatewayRequest(path, { method: "POST", headers: { "content-type": "application/json" }, body: typeof body === "string" ? body : JSON.stringify(body) }), options)
     await post("/auth/v1/token?grant_type=password", { EMAIL: "Mara@Example.com", Password: "x", extra: "dropped" })
     assert.deepEqual(await upstream.calls[0].json(), { email: "Mara@Example.com", password: "x" })
-    // A link's token is long and random: it isn't counted, and needs no email.
-    assert.equal((await post("/auth/v1/verify", { token_hash: "long-random-hash", type: "recovery" })).status, 200)
+    // A link the circle made carries its signature: it isn't counted, needs no email, and the sign-in
+    // service gets the token without the signature.
+    const signed = await signValue(LINK_SECRET, SIGNING_LABELS.resetLink, "a".repeat(56))
+    assert.equal((await post("/auth/v1/verify", { token_hash: signed, type: "recovery" })).status, 200)
+    assert.deepEqual(await upstream.calls.at(-1)?.json(), { token_hash: "a".repeat(56), type: "recovery" })
+    // The sign-in service's own token_hash (sha224 of the email and a 6-digit code) can be worked out, so
+    // one without the signature never reaches it, with an email or without, under any spelling of the path.
+    const reachedBefore = upstream.calls.length
+    for (const path of ["/auth/v1/verify", "/auth/v1/verify/", "/auth/v1/VERIFY"]) {
+      assert.equal((await post(path, { token_hash: "a".repeat(56), type: "recovery" })).status, 400)
+      assert.equal((await post(path, { email: "mara@example.com", token_hash: "a".repeat(56), type: "recovery" })).status, 400)
+    }
+    assert.equal((await post("/auth/v1/verify", { token_hash: await signValue("another-secret", SIGNING_LABELS.resetLink, "a".repeat(56)), type: "recovery" })).status, 400)
+    assert.equal(upstream.calls.length, reachedBefore)
+    assert.equal((await post("/auth/v1/token?grant_type=password", { email: `${"x".repeat(300)}@example.com`, password: "x" })).status, 400)
     assert.equal((await post("/auth/v1/token?grant_type=password", { phone: "+15550100", password: "x" })).status, 400)
     assert.equal((await post("/auth/v1/token?grant_type=password", "not json")).status, 400)
     assert.equal((await post("/auth/v1/token?grant_type=password", { email: "a@b.c", password: "x".repeat(70 * 1024) })).status, 413)
     // A short code (with or without an email) never reaches the sign-in service: only the circle's long links do.
     const before = upstream.calls.length
     assert.equal((await post("/auth/v1/verify", { email: "mara@example.com", token: "123456", type: "magiclink" })).status, 400)
-    assert.equal((await post("/auth/v1/verify", { token: "123456", token_hash: "long-random-hash", type: "recovery" })).status, 400)
+    assert.equal((await post("/auth/v1/verify", { token: "123456", token_hash: signed, type: "recovery" })).status, 400)
     assert.equal(upstream.calls.length, before)
   })
 

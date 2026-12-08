@@ -8,6 +8,11 @@ export function slidingWindow(max: number, windowMs: number) {
     const times = (recent.get(key) ?? []).filter((time) => now - time < windowMs)
     if (recent.size > 5000) {
       for (const [other, stamps] of recent) if (!stamps.some((time) => now - time < windowMs)) recent.delete(other)
+      // Still too many (a burst of made-up keys): the oldest go, so memory stays bounded.
+      for (const other of recent.keys()) {
+        if (recent.size <= 5000) break
+        recent.delete(other)
+      }
     }
     if (times.length >= max) {
       recent.set(key, times)

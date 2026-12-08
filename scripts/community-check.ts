@@ -45,7 +45,7 @@ import { roomMembers } from "../lib/collab/access"
 import { createCollabService } from "../lib/collab/service"
 import { verifyTicket } from "../lib/collab/ticket"
 import { cleanUserText, splitLinks } from "../lib/community/text"
-import type { ActivityEvent, Feedback, FeedbackInboxKind, Group, GroupInvite, GroupPage, PublishedWork, Submission, Thread, ThreadComment, User } from "../lib/community/types"
+import type { ActivityEvent, Challenge, Feedback, FeedbackInboxKind, Group, GroupInvite, GroupPage, PublishedWork, Submission, Thread, ThreadComment, User } from "../lib/community/types"
 import { defaultFollowUp, submissionStats } from "../lib/submissions"
 import { exportBook } from "../lib/server/book-export"
 import { PDFDocument } from "pdf-lib"
@@ -2175,6 +2175,34 @@ async function main() {
     assert.deepEqual(await ada.community.getMyAccess(), { admin: false, role: null })
   })
 
+  await test("ids and dates are only taken as text, and a removed account's sign-in gets nothing", async () => {
+    const world = await createWorld(false)
+    const ada = await world.signUp("Ada", "ada_text")
+    const mallory = await world.signUp("Mallory", "mallory_text")
+    const mine = await mallory.projects.create("Mine")
+    const theirs = await ada.projects.importProject(projectWithChapters("Private", [{ title: "One", html: "<p>Nobody else reads this.</p>" }]))
+    await ada.community.publish(theirs.id, { title: "Private", blurb: "", genres: [], contentNotes: "", coverColor: "#4b5d8c", coverMediaId: null, mode: "unlisted", excerptChapters: 1 })
+    // An object where an id belongs would be read as a range taking in Ada's book.
+    await expectError(() => mallory.community.getPublishedForProject({ gte: mine.id } as never), "not-found")
+
+    const dates = { title: "Week", description: "", target: 100, startsOn: dayKey(), endsOn: dayKey(3) }
+    await expectError(() => ada.community.createChallenge({ ...dates, startsOn: [dayKey()], endsOn: [dayKey(3)] } as never), "invalid")
+    // One kept before that check leaves the board working.
+    await ada.community.createChallenge(dates)
+    await ada.community.createChallenge({ ...dates, title: "Another" })
+    const [kept] = await world.db.getAll<Challenge>("challenges")
+    await world.db.put("challenges", { ...kept, startsOn: [kept.startsOn] } as never)
+    assert.equal((await ada.community.listChallenges()).length, 1)
+
+    // A project needs its settings.
+    const held = await ada.projects.get(theirs.id)
+    const { settings: _settings, ...bare } = held.project
+    await expectError(() => ada.projects.save(theirs.id, bare as never, { baseRevision: held.revision }), "invalid")
+
+    const gone = await dispatchCloudCall({ service: "projects", method: "list", args: [] }, { db: world.db, identity: { userId: "usr_removed", displayName: null, handle: null } })
+    assert.equal(!gone.ok && gone.error.code, "signed-out")
+  })
+
   await test("the server only runs listed methods", async () => {
     const db = makeDb()
     const identity = { userId: "usr_server_a", displayName: "Ada", handle: "ada_server" }
@@ -2307,7 +2335,9 @@ async function main() {
     const fail = async (): Promise<never> => {
       throw new Error("relation public.records password=hunter2 does not exist")
     }
-    const broken: CloudDb = { ...createMemoryDb(), find: fail, query: fail }
+    const working = createMemoryDb()
+    await working.put("users", { id: "usr_x" })
+    const broken: CloudDb = { ...working, find: fail, query: fail }
     const logged: unknown[] = []
     const result = await dispatchCloudCall(
       { service: "projects", method: "list", args: [] },
@@ -2336,6 +2366,11 @@ async function main() {
     // Another writer can't wear someone else's image.
     const other = await world.signUp("Bo", "bo_reads")
     await expectError(() => other.community.updateMe({ avatarMediaId: mediaId }), "invalid")
+    // Books uploaded to read keep their files as media too, but don't use up the hour's pictures.
+    for (let index = 0; index < 40; index += 1) {
+      await world.db.put("media", { id: `file_${index}`, ownerId: writer.id, blob: new Blob(["%PDF-1.7"], { type: "application/pdf" }), mime: "application/pdf", width: 0, height: 0, createdAt: new Date().toISOString() })
+    }
+    assert.ok(await writer.community.saveImage(new Blob([png], { type: "image/png" }), { width: 1, height: 1 }, "cover"))
   })
 
   await test("a project's cover picture shows on its shelf, outlasts saves, and can go back to the title", async () => {
@@ -2619,6 +2654,14 @@ async function main() {
     await maya.community.addReaderComment(entry.shareId, { chapterId: chapter.id, quote: "", text: "Tighten this opening?" })
     await expectError(() => maya.projects.rename(record.id, "Mine now"), "forbidden")
     await expectError(() => maya.community.saveShare(record.id, { grants: [], chapterIds: null }), "forbidden")
+
+    // Their own saves change the writing, but never remove a page or rename the book, whatever they send.
+    const held = await maya.projects.get(record.id)
+    const every = Object.keys(held.project.documents)
+    const saving = (project: QuillProject, documentIds: string[]) => () => maya.projects.saveChanges(record.id, { project, documentIds }, { baseRevision: held.revision })
+    await expectError(saving({ ...held.project, documents: {} }, []), "forbidden")
+    await expectError(saving({ ...held.project, metadata: { ...held.project.metadata, name: "Mine now" }, documents: {} }, every), "forbidden")
+    await saving({ ...held.project, documents: {} }, every)()
 
     // However long the owner has written here, an editor can become a co-writer, and back again.
     await startedLongAgo(world.db, shared.ada.id)

@@ -317,10 +317,10 @@ export class CollabSession {
     return candidates[0].clientId === this.doc.clientID
   }
 
-  // The project at this revision is saved to the account; everyone in the room hears so.
+  // The project at this revision is saved to the account. The server tells the room, which tells
+  // everyone in it (app/api/cloud).
   reportSaved(revision: number) {
     this.savedRevision = Math.max(this.savedRevision, revision)
-    this.connection.sendRoomMessage({ t: "saved", revision })
   }
 
   /* ---------- pages in editors --------------------------------------------------------------- */
@@ -400,7 +400,9 @@ export class CollabSession {
         this.pushedDocuments.set(id, document)
         this.pushContent(id, document.content ?? "")
       }
-      for (const id of Array.from(this.pageKeys.keys())) {
+      // Only pages this app has had: one the room just brought, that the app hasn't been handed yet,
+      // isn't missing from it, and removing it would lose someone else's new page.
+      for (const id of Array.from(this.pushedDocuments.keys())) {
         if (state.documents[id]) continue
         for (const key of Array.from(this.pageKeys.get(id) ?? [])) this.remove(key)
         const fragment = this.fragment(id)
@@ -501,11 +503,10 @@ export class CollabSession {
       for (const key of changedKeys) {
         if (key === null) continue
         const value = this.map.get(key)
+        // What this app last pushed stays known by identity, so pushing it again before the app has
+        // taken this change in doesn't put the old value back over it.
         if (value === undefined) this.forget(key)
-        else {
-          this.remember(key, value)
-          this.pushedRefs.delete(key)
-        }
+        else this.remember(key, value)
         const parsed = parseKey(key)
         if (!parsed) continue
         any = true
@@ -606,7 +607,8 @@ export class CollabSession {
           continue
         }
         const html = this.readPage(page)
-        const base = this.reactContent.get(page)
+        // Against what the app was last handed, which it may already show though it hasn't said so.
+        const base = this.pendingContent.get(page) ?? this.reactContent.get(page)
         if (html === base) {
           change.content.delete(page)
           continue

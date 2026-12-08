@@ -102,14 +102,15 @@ export function createAdminService(kernel: ForumKernel): AdminApi {
       const days = daysFrom(input?.days)
       const reason = cleanUserText(input?.reason, MODERATION_REASON_MAX) || "The circle's owner paused your account."
       const suspension: Suspension = { reason, until: days ? isoIn(days * DAY) : null, by: viewer.id, at: now() }
-      await db.put("users", { ...user, suspension, suspended: true } satisfies User)
+      // Only these fields, so a profile change saved meanwhile stays.
+      await db.commit({ collection: "users", id: user.id, patch: { suspension, suspended: true } satisfies Partial<User> })
     },
 
     async unsuspendWriter(userId) {
       await requireManager("Only the circle's owner and co-owners can lift suspensions.")
       const user = isString(userId) ? await db.get<User>("users", userId) : null
       if (!user || !user.suspended) return
-      await db.put("users", { ...user, suspension: null, suspended: false } satisfies User)
+      await db.commit({ collection: "users", id: user.id, patch: { suspension: null, suspended: false } satisfies Partial<User> })
     },
 
     async takeDownBook(workId, reason) {

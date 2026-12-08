@@ -149,7 +149,9 @@ export function attachRooms(options: RoomsOptions): Rooms {
     const ticket = await verifyTicket(url.searchParams.get("ticket") ?? "", options.secret)
     // Let in only to be closed with a code the page can read, so it asks for a new ticket at once. A
     // plain error reaches the page as an unexplained failure.
-    if (!ticket || ticket.room !== match[1]) return accept(request, socket, head, (ws) => ws.close(CLOSE_TICKET, "Sign in to the room again."))
+    if (!ticket || ticket.room !== match[1] || registry.madeBeforeAccessChanged(ticket.room, ticket.exp)) {
+      return accept(request, socket, head, (ws) => ws.close(CLOSE_TICKET, "Sign in to the room again."))
+    }
     if (registry.isForgotten(ticket.room)) return reject(socket, 410, "This project was deleted.")
 
     // The room is in memory before the WebSocket opens, so nothing the browser sends is missed.
@@ -181,6 +183,10 @@ export function attachRooms(options: RoomsOptions): Rooms {
 
     setAccess(projectId, allowedUserIds) {
       registry.setAccess(projectId, allowedUserIds)
+    },
+
+    saved(projectId, revision, by) {
+      registry.saved(projectId, revision, by)
     },
 
     forget(projectIds) {

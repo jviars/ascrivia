@@ -10,6 +10,7 @@ import type { SiteRole, User } from "../community/types"
 import { siteRoleOf, type AccountChangeDeps } from "./account-changes"
 import { parseAdminIds } from "./cloud-dispatch"
 import { getServerDb } from "./db"
+import { readUpTo } from "./read-body"
 import { startup } from "./startup"
 import { getAuthAdmin, passwordIsRight, spareKeySecret } from "./stack"
 import { identify } from "./supabase-admin"
@@ -30,8 +31,8 @@ const BODY_LIMIT = 20_000
 /** The request's JSON body as an object, or null when it isn't one (or is far bigger than any form). */
 export async function readBody(request: Request): Promise<Record<string, unknown> | null> {
   try {
-    const text = await request.text()
-    if (text.length > BODY_LIMIT) return null
+    const text = await readUpTo(request, BODY_LIMIT)
+    if (text === null) return null
     const parsed: unknown = JSON.parse(text)
     return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : null
   } catch {

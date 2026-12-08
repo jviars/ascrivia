@@ -192,8 +192,17 @@ export function createPostgresDb(sql: Sql, options: PostgresCloudDbOptions = {})
     const mime = media.mime || media.blob.type || "application/octet-stream"
     const { blob: _blob, ...rest } = media
     const bucket = (await options.files?.()) ?? null
-    if (bucket) await bucket.put(blobKey(blobId(media.id)), bytes, mime)
-    const kept = bucket ? null : bytes
+    let inBucket = false
+    if (bucket) {
+      try {
+        await bucket.put(blobKey(blobId(media.id)), bytes, mime)
+        inBucket = true
+      } catch (error) {
+        // Kept here instead, and moved to the bucket once it works again (lib/server/files.ts).
+        console.error(`The bucket didn't take ${media.id}, so it's kept in the database for now:`, error instanceof Error ? error.message : error)
+      }
+    }
+    const kept = inBucket ? null : bytes
     await sql.begin(async (tx) => {
       await tx`
         insert into public.media_blobs (id, owner_id, mime, bytes, size)

@@ -25,6 +25,9 @@ export const MAX_BOOK_BYTES = { bucket: 50 * 1024 * 1024, database: 15 * 1024 * 
 // The text of an EPUB, as the reader opens it.
 export const MAX_TEXT_BYTES = 20 * 1024 * 1024
 export const MAX_BOOKS = 200
+// Without a bucket, books share the database's disk with everyone's writing, so the whole circle's books
+// together stay under this (their files; an EPUB's text adds a little more).
+export const MAX_DATABASE_BOOK_BYTES = 100 * 1024 * 1024
 const MAX_CHAPTERS = 3_000
 const MAX_NAME = 300
 
@@ -119,6 +122,12 @@ export async function addOwnBook(deps: OwnBooksDeps, input: AddBookInput): Promi
   const format = bookFormatOf(new Uint8Array(await input.file.slice(0, 8).arrayBuffer()))
   if (!format) throw invalid("Choose an EPUB or a PDF.")
   if ((await db.count("ownBooks", { ownerId: userId })) >= MAX_BOOKS) throw new CommunityError("slow-down", `You have ${MAX_BOOKS} books, as many as your shelf holds. Remove one to add another.`)
+  if (!deps.hasBucket) {
+    const kept = (await db.find<OwnBookRecord>("ownBooks", {})).reduce((sum, book) => sum + (book.bytes || 0), 0)
+    if (kept + input.file.size > MAX_DATABASE_BOOK_BYTES) {
+      throw new CommunityError("slow-down", "The circle’s books already fill the room the database has for them. Once the circle has a bucket (the owner can see it in Settings → Usage), there’s room for more.")
+    }
+  }
 
   const fallback = titleFromFileName(input.fileName)
   const book = format === "epub" ? cleanReaderBook(input.text, fallback) : null

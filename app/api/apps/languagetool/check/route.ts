@@ -7,6 +7,7 @@ import { AppProblem } from "@/lib/server/apps"
 import { appsDeps } from "@/lib/server/apps-routes"
 import { checkScene, MAX_CHARS } from "@/lib/server/grammar-check"
 import { slidingWindow } from "@/lib/server/rate-limit"
+import { readUpTo } from "@/lib/server/read-body"
 
 export const dynamic = "force-dynamic"
 
@@ -16,10 +17,9 @@ const BODY_LIMIT = MAX_CHARS * 4 + 1_000
 const perWriter = slidingWindow(20, 10 * 60 * 1000)
 
 async function readText(request: Request): Promise<unknown> {
-  if (Number(request.headers.get("content-length")) > BODY_LIMIT) return null
   try {
-    const raw = await request.text()
-    if (raw.length > BODY_LIMIT) return null
+    const raw = await readUpTo(request, BODY_LIMIT)
+    if (raw === null) return null
     const parsed: unknown = JSON.parse(raw)
     return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? (parsed as { text?: unknown }).text : null
   } catch {

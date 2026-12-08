@@ -8,6 +8,8 @@ import { forgetRooms, roomsAffectedBy, syncRoomAccess } from "@/lib/server/colla
 import { getServerDb, type ServerDb } from "@/lib/server/db"
 import { recoveryLink } from "@/lib/server/auth-users"
 import { readyForum } from "@/lib/server/forum-ready"
+import { readUpTo } from "@/lib/server/read-body"
+import { roomRegistry } from "@/lib/server/room-registry"
 import { collabTicketSecret, getAuthAdmin } from "@/lib/server/stack"
 import { identify } from "@/lib/server/supabase-admin"
 import { siteUrl } from "@/lib/site-address"
@@ -17,14 +19,17 @@ const NO_STORE = { "cache-control": "no-store" }
 const failure = (status: number, code: string, message: string, kind: "Error" | "AuthError" = "Error") =>
   Response.json({ ok: false, error: { kind, code, message }, changed: [] } satisfies CloudResponse, { status, headers: NO_STORE })
 
-export async function POST(request: Request) {
-  let call: unknown
-  try {
-    call = await request.json()
-  } catch {
-    return failure(400, "invalid", "Ascrivia's server didn't understand that request.")
-  }
+// projects.saveChanges of what a writing room holds (lib/cloud/projects.ts, fromRoom).
+const isRoomSave = (call: unknown): call is CloudCall & { args: [string, unknown, { fromRoom: true }] } => {
+  const { service, method, args } = call as Partial<CloudCall>
+  return service === "projects" && method === "saveChanges" && Array.isArray(args) && typeof args[0] === "string" && (args[2] as { fromRoom?: unknown } | null)?.fromRoom === true
+}
 
+// Signed out, only a couple of small lookups are allowed; signed in, a whole book can arrive at once.
+const SIGNED_OUT_BYTES = 64 * 1024
+const SIGNED_IN_BYTES = 64 * 1024 * 1024
+
+export async function POST(request: Request) {
   let db: ServerDb
   let identity: Awaited<ReturnType<typeof identify>>
   const authorization = request.headers.get("authorization")
@@ -37,6 +42,15 @@ export async function POST(request: Request) {
   }
   // A token that doesn't check out means the sign-in ended; the browser signs in again.
   if (authorization && !identity) return failure(401, "signed-out", "Your sign-in has ended. Sign in again.", "AuthError")
+
+  let call: unknown
+  try {
+    const text = await readUpTo(request, identity ? SIGNED_IN_BYTES : SIGNED_OUT_BYTES)
+    if (text === null) return failure(413, "invalid", "That was too much to send at once.")
+    call = JSON.parse(text)
+  } catch {
+    return failure(400, "invalid", "Ascrivia's server didn't understand that request.")
+  }
 
   try {
     await readyForum(db)
@@ -55,7 +69,8 @@ export async function POST(request: Request) {
     onUnexpectedError: (error, { service, method }) => console.error(`Ascrivia ${service}.${method} failed:`, error),
     deleteSignIn: async (userId) => {
       const { error } = await getAuthAdmin().auth.admin.deleteUser(userId)
-      if (error) throw new Error(`Couldn't close the sign-in of a deleted account: ${error.message}`)
+      // A 404 is a sign-in already closed, by an earlier try that stopped partway.
+      if (error && error.status !== 404) throw new Error(`Couldn't close the sign-in of a deleted account: ${error.message}`)
     },
     forgetRooms,
     // The owner or a co-owner making a link for someone who can't get back in (makeResetLink).
@@ -78,5 +93,10 @@ export async function POST(request: Request) {
     },
   })
   if (result.ok) syncRoomAccess(db, affectedRooms)
+  // A save of what a writing room holds: the room hears its revision from here, never from a browser.
+  if (result.ok && identity && isRoomSave(call)) {
+    const revision = (result.value as { revision?: unknown } | null)?.revision
+    if (typeof revision === "number") roomRegistry()?.saved(call.args[0], revision, identity.userId)
+  }
   return Response.json(result, { headers: NO_STORE })
 }

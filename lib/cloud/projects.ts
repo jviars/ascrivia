@@ -66,7 +66,8 @@ export interface ProjectStore extends SeriesApi {
   // Saves the whole project. Answers with the project it was sent. Kept for callers that send every
   // page; the editor uses saveChanges.
   save(projectId: string, project: QuillProject, options: { baseRevision: number }): Promise<ProjectRecord>
-  saveChanges(projectId: string, changes: ProjectChanges, options: { baseRevision: number }): Promise<SaveReceipt>
+  // fromRoom: what the writing room holds, so the room hears it's saved (app/api/cloud).
+  saveChanges(projectId: string, changes: ProjectChanges, options: { baseRevision: number; fromRoom?: boolean }): Promise<SaveReceipt>
   rename(projectId: string, name: string): Promise<ProjectSummary>
   trash(projectId: string): Promise<ProjectSummary>
   restore(projectId: string): Promise<ProjectSummary>
@@ -126,7 +127,11 @@ const assertProjectShape = (value: unknown): QuillProject => {
     Boolean(project?.documents) &&
     typeof project?.documents === "object" &&
     !Array.isArray(project?.documents) &&
-    Array.isArray(project?.treeStructure)
+    Array.isArray(project?.treeStructure) &&
+    // Every reader of a project counts on its settings being there.
+    Boolean(project?.settings) &&
+    typeof project?.settings === "object" &&
+    !Array.isArray(project?.settings)
   if (!ok) throw new ProjectStoreError("invalid", "That project is missing parts it needs, so it wasn't saved.")
   return value as QuillProject
 }
@@ -217,9 +222,19 @@ export function createLocalProjectStore(db: CloudDb, getActorId: () => string | 
   }
 
   const commitChanges = async (projectId: unknown, changes: { project: unknown; documentIds: unknown }, baseRevision: unknown) => {
-    const record = await loadWritable(projectId)
+    const { record, role } = await loadAccess(projectId)
     const project = assertProjectShape(changes?.project)
     if (typeof baseRevision !== "number") throw new ProjectStoreError("invalid", "That save didn't say which version it started from.")
+    // An editor, or a co-writer the owner asked to suggest, changes the writing but never removes a
+    // page, renames the book or changes who suggests, whatever their browser sends.
+    const before = record.project
+    if (role === "editor" || (role === "co-writer" && before.settings?.suggestOnly?.includes(requireActor()))) {
+      const kept = new Set(Array.isArray(changes.documentIds) ? changes.documentIds : [])
+      const sameSuggesters = JSON.stringify(project.settings.suggestOnly ?? []) === JSON.stringify(before.settings?.suggestOnly ?? [])
+      if (Object.keys(before.documents).some((id) => !kept.has(id)) || project.metadata.name !== before.metadata.name || !sameSuggesters) {
+        throw new ProjectStoreError("forbidden", "You can suggest changes to this book, but not remove pages, rename it or change who suggests.")
+      }
+    }
     const outcome = await saveProjectChanges(db, record, { project, documentIds: changes.documentIds as string[] }, baseRevision)
     if (outcome.ok) return outcome
     if (outcome.reason === "conflict") throw conflict()

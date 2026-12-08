@@ -7,6 +7,29 @@ All notable changes to this project will be documented in this file.
 ### Changed
 - Setting up a new circle no longer asks for a setup code: the first person to open it sets it up, so open your circle's address as soon as it's running. `ASCRIVIA_SETUP_CODE` does nothing now and can be deleted.
 
+### Security
+- A password reset link only works if this circle made it: its code is signed by the circle, so it can't be found by trying codes, and the sign-in service is never asked about one that isn't.
+- Wrong passwords and reset codes are counted for the account as well as for each visitor, so trying from many addresses pauses the account too, whatever spelling of the email is used.
+- Getting back in with a spare key is limited for each account too, not only for each visitor.
+- A writer can no longer read someone else's book by sending something other than a book's id.
+- An editor's saves change the writing but can't remove pages, rename the book or change who only suggests.
+- Someone removed from the circle can't make their account again with a sign-in still open, can't do anything else with it, and leaves every writing room they were in, even with a room ticket they already held.
+- A writing room hears that the project was saved from the server, never from a browser, and a connection can't fill the room with made-up writers.
+- The server reads only so much of any request (a form, a book, an image, an error report), so nobody can fill its memory with one.
+- Error reports from people not signed in no longer email the owners, and only so many are kept.
+
+### Fixed
+- A page a co-writer just added kept its text only if you didn't type in the moment before it reached you; now it always does.
+- Two servers moving files into the bucket at once (during a redeploy) could lose a file. Now nothing is lost, and a file deleted on its way leaves nothing behind.
+- A bucket that refuses a file (its keys were reset on Railway, say) keeps the file in the database until the bucket works again, picks up its new keys by itself, and Settings → Usage → Storage says what's wrong with a button to check it.
+- Without a bucket, books are limited to 100 MB together, so they can't fill the database's disk, and adding images is no longer slowed by books.
+- One broken challenge or shared book no longer breaks the whole list, and a project can't be saved without its settings.
+- A profile change and a suspension made at the same moment both stay.
+- An email to a writer is tried again later when the sign-in service doesn't answer, instead of being dropped.
+- A chat that stays down holds the circle's news back for an hour at most, then the owner is told.
+- A writing room whose note that it was filled didn't get stored still knows it was, so a saved copy never replaces what's in it.
+- The checks run the database tests against a real Postgres on every push.
+
 ## [0.1.2] - 2026-12-07
 
 ### Added

@@ -474,6 +474,15 @@ async function main() {
       const theoForMaya = b.awareness.getStates().get(a.doc.clientID) as { cursor?: unknown; user?: RoomUser }
       assert.equal(theoForMaya?.user?.name, "Theo")
       assert.equal(theoForMaya?.cursor, null)
+
+      // Nor fill the room with made-up writers: a connection speaks for a few presences at most.
+      const crowd = (from: number, count: number) =>
+        encodePresence(Array.from({ length: count }, (_, index) => ({ clientId: from + index, clock: 1, state: JSON.stringify({ cursor: null }) })))
+      raw.socket.send(awarenessMessage(crowd(900_000, 50)))
+      for (let index = 0; index < 10; index += 1) raw.socket.send(awarenessMessage(crowd(800_000 + index, 1)))
+      await pause(300)
+      const madeUp = [...b.awareness.getStates().keys()].filter((id) => (id >= 800_000 && id < 800_010) || (id >= 900_000 && id < 900_050))
+      assert.ok(madeUp.length <= 4, `${madeUp.length} made-up writers reached Maya`)
       raw.socket.close()
     })
 
@@ -496,8 +505,12 @@ async function main() {
       await waitFor("Maya is gone for Theo", () => !a.awareness.getStates().has(b.doc.clientID))
     })
 
-    await check("a saved revision is announced to the room and remembered", async () => {
-      a.connection.sendRoomMessage({ t: "saved", revision: 4 })
+    await check("a saved revision is announced to the room and remembered, from the server and never a browser", async () => {
+      // An editor's browser can't say a revision far ahead is saved, which would keep newer copies out.
+      a.connection.sendRoomMessage({ t: "saved", revision: 1_000_000 } as never)
+      await pause(150)
+      assert.equal(lastMessage(a, "saved"), undefined)
+      started.rooms.saved(room, 4, theo.id)
       await waitFor("saved", () => lastMessage(a, "saved")?.revision === 4)
       assert.equal(lastMessage(a, "saved")?.by, theo.id)
       assert.ok(!Number.isNaN(Date.parse(lastMessage(a, "saved")?.at ?? "")))
@@ -525,7 +538,13 @@ async function main() {
     })
 
     await check("removing a co-writer closes their connection and stops their reconnecting", async () => {
+      const heldBefore = await ticketFor(room, maya)
+      await pause(5)
       started.rooms.setAccess(room, [theo.id])
+      // A ticket Maya already held is sent back for a new one, which the server won't give her.
+      const raw = await rawSocket(base, room, heldBefore)
+      await waitFor("old ticket refused", () => raw.closed() !== null)
+      assert.equal(raw.closed()?.code, CLOSE_TICKET)
       await waitFor("Maya denied", () => b.connection.status === "denied")
       assert.match(b.statuses.at(-1)?.detail ?? "", /no longer have access/i)
       assert.equal(a.connection.status, "connected")
@@ -622,7 +641,7 @@ async function main() {
     await check("an empty room leaves memory, and comes back from the store with everything", async () => {
       const writer = join(base, "prj_unload", theo)
       await fill(writer, "Tides", "In and out.")
-      writer.connection.sendRoomMessage({ t: "saved", revision: 7 })
+      started.rooms.saved("prj_unload", 7, theo.id)
       await waitFor("saved", () => lastMessage(writer, "saved")?.revision === 7)
       assert.equal(started.rooms.stats().writers, 1)
       leave(writer)

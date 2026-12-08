@@ -18,9 +18,10 @@ const blockedEitherWay = async (db: CloudDb, left: string, right: string) => {
   return Boolean(one || other)
 }
 
-// A project without its writing: enough to say who may write in it, and to count their words.
+// A project without its writing: enough to say who may write in it, and to count their words. The id
+// comes from the browser, so only a string is looked up: an object would be read as a range.
 export const loadProjectListing = async (db: CloudDb, projectId: string): Promise<ProjectRecord | null> =>
-  (await db.query<ProjectRecord>("projects", { where: { id: projectId }, limit: 1, listing: true }))[0] ?? null
+  typeof projectId === "string" ? ((await db.query<ProjectRecord>("projects", { where: { id: projectId }, limit: 1, listing: true }))[0] ?? null) : null
 
 const shareFor = async (db: CloudDb, record: ProjectRecord) =>
   (await db.find<Share>("shares", { projectId: record.id })).find((share) => share.ownerId === record.ownerId) ?? null
