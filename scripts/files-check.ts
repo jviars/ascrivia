@@ -3,7 +3,8 @@
 // made, checked and its keys kept sealed; not on Railway, not connected, Railway refusing, keys not given out
 // yet, waiting before trying again, a circle restored into another project), backups copying the bucket's
 // files and getting one back, and the books writers add to read (what a file is, an EPUB's text cleaned, the
-// owner's until they share it with the circle, the limits) with an EPUB read the way the browser reads it.
+// owner's until they share it with the circle, the limits) with an EPUB read the way the browser reads it,
+// and pictures nothing uses swept away.
 // Run with `npm run test:files`.
 
 import assert from "node:assert/strict"
@@ -18,6 +19,7 @@ import { bucketConfig, environmentBucket, fileStorageView, FILE_STORAGE_ID, RETR
 import type { OutboundOptions, OutboundResponse } from "../lib/server/outbound"
 import { setLibraryEntry } from "../lib/server/library"
 import { addOwnBook, bookFormatOf, cleanReaderBook, deleteOwnBook, listOwnBooks, listSharedBooks, MAX_BOOK_BYTES, MAX_DATABASE_BOOK_BYTES, ownBookFile, titleFromFileName, updateOwnBook } from "../lib/server/own-books"
+import { picturesMentioned, sweepUnusedPictures, UNUSED_FOR_MS } from "../lib/server/picture-sweep"
 import { deriveSecret } from "../lib/server/stack"
 
 const results: { name: string; error?: string }[] = []
@@ -541,6 +543,42 @@ async function main() {
   }
 
   speak()
+  await test("a picture nothing uses is swept away after a week, and nothing anyone uses ever is", async () => {
+    const db = createMemoryDb()
+    const now = new Date("2026-12-20T12:00:00.000Z")
+    const old = new Date(now.getTime() - UNUSED_FOR_MS - 60_000).toISOString()
+    const picture = (id: string, createdAt = old) =>
+      db.put("media", { id, ownerId: "usr_ada", blob: new Blob(["x"], { type: "image/png" }), mime: "image/png", width: 1, height: 1, createdAt })
+    const used = ["img_avatar", "img_banner", "img_mood2", "img_project", "img_published", "img_upload", "img_chapter", "img_snapshot", "img_unpublished", "img_group", "img_entry"]
+    for (const id of [...used, "img_cancelled", "img_longer"]) await picture(id)
+    await picture("img_fresh", new Date(now.getTime() - 60_000).toISOString())
+    await db.put("media", { id: "file_book", ownerId: "usr_ada", blob: new Blob(["%PDF"]), mime: "application/pdf", width: 0, height: 0, createdAt: old })
+    await db.put("users", { id: "usr_ada", profile: { avatarMediaId: "img_avatar", bannerMediaId: "img_banner", moodboard: ["img_mood1", "img_mood2"] } })
+    await db.put("projects", { id: "pr_1", ownerId: "usr_ada", coverMediaId: "img_project" })
+    await db.put("published", { id: "wrk_1", ownerId: "usr_ada", coverMediaId: "img_published" })
+    await db.put("ownBooks", { id: "book_1", ownerId: "usr_ada", coverId: "img_upload" })
+    await db.put("projectDocs", { id: "pr_1:d1", projectId: "pr_1", content: '<p><img src="/api/media/img_chapter" alt=""></p>' })
+    await db.put("snapshots", { id: "snap_1", projectId: "pr_1", content: '<img src="/api/media/img_snapshot">' })
+    await db.put("unpublished", { id: "wrk_2", work: { coverMediaId: "img_unpublished" } })
+    await db.put("groups", { id: "grp_1", pictureMediaId: "img_group" })
+    // A mention running on past the id keeps it too.
+    await db.put("activity", { id: "act_1", text: "img_entry2 img_longerstill" })
+
+    const first = await sweepUnusedPictures(db, now)
+    assert.deepEqual(first.deleted, ["img_cancelled"], "only the picture nothing mentions")
+    assert.equal(first.checked, used.length + 2, "the week-old pictures, not the fresh one or the book")
+    for (const id of [...used, "img_longer", "img_fresh", "file_book"]) assert.ok(await db.get("media", id), `${id} stays`)
+    assert.equal(await db.get("media", "img_cancelled"), null)
+
+    // Each picture is looked at once: let go of later, it stays; the fresh one is looked at when it's a week old.
+    await db.delete("projects", "pr_1")
+    assert.deepEqual(await sweepUnusedPictures(db, now), { checked: 0, deleted: [] })
+    const later = await sweepUnusedPictures(db, new Date(now.getTime() + UNUSED_FOR_MS))
+    assert.deepEqual([later.checked, later.deleted], [1, ["img_fresh"]])
+    assert.ok(await db.get("media", "img_project"))
+    assert.ok((await picturesMentioned(db)).has("img_mood1"), "every record is read, field names or not")
+  })
+
   const failed = results.filter((result) => result.error)
   for (const result of results) console.log(`${result.error ? "FAIL" : "pass"}  ${result.name}${result.error ? `\n      ${result.error}` : ""}`)
   console.log(`\n${results.length - failed.length}/${results.length} passed`)

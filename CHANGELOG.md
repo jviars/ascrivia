@@ -11,6 +11,9 @@ All notable changes to this project will be documented in this file.
 - Edit your own uploads' title, author, genres and cover. An EPUB's own cover comes with it.
 - Share an upload with everyone in the circle, once you say you wrote it, it's in the public domain or you're allowed to. The circle's owners can take a shared book down.
 
+### Fixed
+- A picture picked and then cancelled (a cover, an avatar, a banner, a moodboard image) no longer stays stored for good: once it's a week old and nothing in the circle uses it, the housekeeping deletes it, giving the writer back the room.
+
 ### Changed
 - Library → Your books and Library → Classics are now part of the one Library; their old addresses open it with that source chosen.
 - Setting up a new circle no longer asks for a setup code: the first person to open it sets it up, so open your circle's address as soon as it's running. `ASCRIVIA_SETUP_CODE` does nothing now and can be deleted.

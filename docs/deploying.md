@@ -441,6 +441,9 @@ circle, and a writer's own books reach only that writer, unless they share one w
   owner who doesn't want to wait.
 - **Before there's a bucket**, and with Docker, files stay in the database as they always have. Books can be
   up to 50 MB with a bucket and 15 MB without.
+- **Pictures nobody kept are deleted.** A picture is saved as soon as it's picked, so one picked and then
+  cancelled would stay. Once a picture is a week old, the housekeeping deletes it if no record in the circle
+  mentions it. Each picture is looked at once, so one in use then is never deleted later.
 - **If Railway won't let Ascrivia make it**, Storage says so. On the project's canvas choose **Create →
   Bucket** and name it `files`; Ascrivia uses it the next time it tries (or press **Try again**). If the
   canvas shows changes waiting after the bucket was made, press **Deploy** there.
