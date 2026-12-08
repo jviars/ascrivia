@@ -286,40 +286,77 @@ export async function volumeSizes(env: Env, access: RailwayAccess): Promise<Volu
 /** What the circle's bucket is named on Railway's canvas. */
 export const FILES_BUCKET_NAME = "files"
 
-export interface BucketCredentials {
-  endpoint: string
-  region: string
-  bucketName: string
-  accessKeyId: string
-  secretAccessKey: string
-  urlStyle: string
+// The regions a bucket can be in. One is made in the region the circle's app runs in, when that's one of them.
+const BUCKET_REGIONS = ["sjc", "iad", "ams", "sin"]
+
+// What Railway's environment config says about buckets and the app (the same JSON its CLI reads).
+interface EnvironmentConfig {
+  buckets?: Record<string, { region?: string; isDeleted?: boolean } | undefined>
+  services?: Record<string, { deploy?: { multiRegionConfig?: Record<string, unknown> | null } } | undefined>
 }
 
-/** The project's bucket named `name`, made in the circle's environment if there isn't one. */
-export async function findOrCreateBucket(env: Env, access: RailwayAccess, name = FILES_BUCKET_NAME): Promise<{ id: string; created: boolean }> {
-  const { projectId, environmentId } = ids(env)
+/**
+ * The project's bucket named `name`, made if there isn't one, and put in the circle's environment if it isn't
+ * there yet: Railway makes a bucket for the project, and only a second step (as Railway's CLI does it) gives
+ * an environment its own. `placed` is false when that step is waiting with other changes on Railway's canvas.
+ */
+export async function findOrCreateBucket(env: Env, access: RailwayAccess, name = FILES_BUCKET_NAME): Promise<{ id: string; created: boolean; placed: boolean }> {
+  const { projectId, environmentId, serviceId } = ids(env)
   const { project } = await gql<{ project: { buckets: { edges: { node: { id: string; name: string } }[] } } }>(
     access,
     "query ($id: String!) { project(id: $id) { buckets { edges { node { id name } } } } }",
     { id: projectId },
   )
-  const found = project.buckets.edges.find((edge) => edge.node.name === name)
-  if (found) return { id: found.node.id, created: false }
-  const { bucketCreate } = await gql<{ bucketCreate: { id: string } }>(
+  let id = project.buckets.edges.find((edge) => edge.node.name === name)?.node.id
+  const created = !id
+  if (!id) {
+    const { bucketCreate } = await gql<{ bucketCreate: { id: string } }>(access, "mutation ($input: BucketCreateInput!) { bucketCreate(input: $input) { id } }", {
+      input: { projectId, name },
+    })
+    id = bucketCreate.id
+  }
+  const { environment } = await gql<{ environment: { unmergedChangesCount: number | null; config: EnvironmentConfig } }>(
     access,
-    "mutation ($input: BucketCreateInput!) { bucketCreate(input: $input) { id } }",
-    { input: { projectId, environmentId, name } },
+    "query ($id: String!) { environment(id: $id) { unmergedChangesCount config(decryptVariables: false) } }",
+    { id: environmentId },
   )
-  return { id: bucketCreate.id, created: true }
+  const here = environment.config.buckets?.[id]
+  if (here && !here.isDeleted) return { id, created, placed: true }
+  const near = Object.keys(environment.config.services?.[serviceId]?.deploy?.multiRegionConfig ?? {}).find((region) => BUCKET_REGIONS.includes(region))
+  const patch = { buckets: { [id]: { region: near ?? "sjc", isCreated: true } } }
+  // Committing now would also deploy what the owner has waiting, so then it waits with it, as Railway's CLI does.
+  if ((environment.unmergedChangesCount ?? 0) > 0) {
+    await gql(access, "mutation ($id: String!, $input: EnvironmentConfig!) { environmentStageChanges(environmentId: $id, input: $input, merge: true) { id } }", {
+      id: environmentId,
+      input: patch,
+    })
+    return { id, created, placed: false }
+  }
+  await gql(access, "mutation ($id: String!, $patch: EnvironmentConfig!, $message: String) { environmentPatchCommit(environmentId: $id, patch: $patch, commitMessage: $message) }", {
+    id: environmentId,
+    patch,
+    message: "Ascrivia: a bucket for the circle's images and books",
+  })
+  return { id, created, placed: true }
 }
 
-/** The S3 details of a bucket in the circle's environment, or null while Railway has none to give yet. */
-export async function bucketCredentials(env: Env, access: RailwayAccess, bucketId: string): Promise<BucketCredentials | null> {
-  const { projectId, environmentId } = ids(env)
-  const { bucketS3Credentials } = await gql<{ bucketS3Credentials: BucketCredentials[] }>(
-    access,
-    "query ($bucketId: String!, $environmentId: String!, $projectId: String!) { bucketS3Credentials(bucketId: $bucketId, environmentId: $environmentId, projectId: $projectId) { endpoint region bucketName accessKeyId secretAccessKey urlStyle } }",
-    { bucketId, environmentId, projectId },
-  )
-  return bucketS3Credentials.find((entry) => entry.endpoint && entry.bucketName && entry.accessKeyId && entry.secretAccessKey) ?? null
+/**
+ * Points the circle's own app at the bucket named `name`: its FILES_ variables become references Railway
+ * fills in with the bucket's address and keys, as the template's are, and Railway redeploys the app with
+ * them. Ascrivia never reads the keys itself (Railway doesn't give a bucket's secret key to an app signed in
+ * with Login with Railway), and the references follow the keys if they're reset.
+ */
+export async function pointAppAtBucket(env: Env, access: RailwayAccess, name = FILES_BUCKET_NAME): Promise<void> {
+  const { projectId, environmentId, serviceId } = ids(env)
+  const from = (field: string) => `\${{${name}.${field}}}`
+  const variables = {
+    FILES_BUCKET: from("BUCKET"),
+    FILES_ENDPOINT: from("ENDPOINT"),
+    FILES_ACCESS_KEY_ID: from("ACCESS_KEY_ID"),
+    FILES_SECRET_ACCESS_KEY: from("SECRET_ACCESS_KEY"),
+    FILES_REGION: from("REGION"),
+  }
+  await gql(access, "mutation ($input: VariableCollectionUpsertInput!) { variableCollectionUpsert(input: $input) }", {
+    input: { projectId, environmentId, serviceId, variables },
+  })
 }

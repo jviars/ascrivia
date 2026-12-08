@@ -4,6 +4,14 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.1.4] - 2026-12-07
+
+### Added
+- Adding a book to the Library shows its progress: when it's being read, how much has been uploaded, and when it's being saved.
+
+### Fixed
+- A circle connected to Railway finishes setting up its bucket for images and books. 0.1.2 and 0.1.3 made the bucket for the project but never put it in the circle's environment, so Settings → Usage → Storage said "BucketInstance not found". Ascrivia now puts it there, near the app, and points the app's `FILES_` variables at it the way the template does, so Railway redeploys the app once and its keys are never copied. A circle that already has its bucket keeps using it.
+
 ## [0.1.3] - 2026-12-07
 
 ### Added

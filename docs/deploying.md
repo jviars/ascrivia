@@ -400,8 +400,9 @@ What it asks for, and why:
   project's usage, charts and disk sizes. It doesn't ask for any access to your workspace or its
   billing, so it **never sees your card or your billing details**. Plans, credit, the card and the
   spending limit stay on Railway's own pages, and Usage links to them.
-- It reads, and makes one thing: a bucket named `files` in the circle's project, for images and books
-  (see [Images and books](#images-and-books)). Apart from that, it never deploys, changes or deletes
+- It reads, and sets up one thing: a bucket named `files` in the circle's project, for images and books,
+  and the `FILES_*` variables on the ascrivia service that point the app at it, which redeploys the app
+  once (see [Images and books](#images-and-books)). Apart from that, it never deploys, changes or deletes
   anything on Railway.
 - Each circle registers its own app with Railway when you connect, so there's no shared app and
   nobody else is involved. What Railway hands back is kept encrypted in the circle's database and is
@@ -434,19 +435,24 @@ project. The database keeps a note of each one and the bucket keeps the bytes, s
 database's disk (0.5 GB on Railway's Free plan). The bucket is private: files only leave it through the
 circle, and a writer's own books reach only that writer, unless they share one with the circle.
 
-- **It's made for you.** Once Railway is connected, the five-minute housekeeping makes the bucket, checks it
-  with a small test file, and keeps its keys encrypted under `JWT_SECRET`. Then it moves what's already in
-  the database into the bucket, a few files at a time, reading each one back before the database lets its
-  copy go. **Settings → Usage → Storage** says where files are kept, and has a **Make it now** button for an
-  owner who doesn't want to wait.
+- **It's made for you.** Once Railway is connected, the five-minute housekeeping makes the bucket, puts it
+  in the circle's environment (in the region the app runs in), and sets the ascrivia service's `FILES_*`
+  variables to point at it, as the template does. Railway redeploys the app with them, which takes a minute
+  or two; the variables are references Railway fills in, so the bucket's keys are never copied anywhere.
+  Then the app moves what's already in the database into the bucket, a few files at a time, reading each one
+  back before the database lets its copy go. **Settings → Usage → Storage** says where files are kept, and
+  has a **Make it now** button for an owner who doesn't want to wait.
 - **Before there's a bucket**, and with Docker, files stay in the database as they always have. Books can be
   up to 50 MB with a bucket and 15 MB without.
 - **Pictures nobody kept are deleted.** A picture is saved as soon as it's picked, so one picked and then
   cancelled would stay. Once a picture is a week old, the housekeeping deletes it if no record in the circle
   mentions it. Each picture is looked at once, so one in use then is never deleted later.
 - **If Railway won't let Ascrivia make it**, Storage says so. On the project's canvas choose **Create →
-  Bucket** and name it `files`; Ascrivia uses it the next time it tries (or press **Try again**). If the
-  canvas shows changes waiting after the bucket was made, press **Deploy** there.
+  Bucket** and name it `files`, and give the ascrivia service the `FILES_*` variables below. If the canvas
+  already had changes waiting, the new bucket waits with them: press **Deploy** there, and Ascrivia uses it
+  the next time it tries (or press **Try again**).
+- **Ascrivia 0.1.2 and 0.1.3** made the bucket for the project but didn't put it in its environment, so
+  Storage said "BucketInstance not found". 0.1.4 finishes the job by itself, using the same bucket.
 - **A bucket of your own.** Set the `FILES_*` variables (see [Optional](#optional-on-the-ascrivia-service))
   to use any S3 bucket instead, on Railway or with Docker. On Railway they can point at a bucket in the
   project: `${{files.BUCKET}}`, `${{files.ENDPOINT}}`, `${{files.ACCESS_KEY_ID}}`,

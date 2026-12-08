@@ -1,7 +1,8 @@
 // Checks where the circle keeps files, without the internet or a database: the bucket's addresses (Railway's
 // buckets are named in the host, not the path), making the bucket on Railway by itself (the bucket is found or
-// made, checked and its keys kept sealed; not on Railway, not connected, Railway refusing, keys not given out
-// yet, waiting before trying again, a circle restored into another project), backups copying the bucket's
+// made, put in the circle's environment and the app's FILES_ variables pointed at it; not on Railway, not
+// connected, changes waiting on the canvas, Railway refusing, waiting before trying again, keys 0.1.2 kept and
+// a circle restored into another project), backups copying the bucket's
 // files and getting one back, and the books writers add to read (what a file is, an EPUB's text cleaned, the
 // owner's until they share it with the circle, the limits) with an EPUB read the way the browser reads it,
 // and pictures nothing uses swept away.
@@ -15,7 +16,8 @@ import { readEpub } from "../lib/epub-import"
 import { READER_COVER_ID } from "../lib/reader-book"
 import { backUpFiles, fileBackupKey, recoverFile, type BackupFileSource } from "../lib/server/backups/files"
 import { S3Client, signRequest, type S3Config, type S3Send } from "../lib/server/backups/s3"
-import { bucketConfig, environmentBucket, fileStorageView, FILE_STORAGE_ID, RETRY_MS, setUpFileStorage, type SetUpDeps } from "../lib/server/files"
+import { sealJson } from "../lib/server/crypto"
+import { bucketConfig, environmentBucket, fileStorageView, FILE_STORAGE_ID, RESTARTING, RETRY_MS, setUpFileStorage, type SetUpDeps } from "../lib/server/files"
 import type { OutboundOptions, OutboundResponse } from "../lib/server/outbound"
 import { setLibraryEntry } from "../lib/server/library"
 import { addOwnBook, bookFormatOf, cleanReaderBook, deleteOwnBook, listOwnBooks, listSharedBooks, MAX_BOOK_BYTES, MAX_DATABASE_BOOK_BYTES, ownBookFile, titleFromFileName, updateOwnBook } from "../lib/server/own-books"
@@ -103,9 +105,17 @@ const realFetch = globalThis.fetch
 interface RailwayWorld {
   buckets: { id: string; name: string }[]
   made: unknown[]
-  credentials: () => unknown[]
+  // The buckets in the circle's environment, and the ones waiting with other changes on the canvas: id → region.
+  placed: Record<string, string>
+  staged: Record<string, string>
+  // How many changes the owner has waiting on the canvas.
+  unmerged: number
+  // Each time the circle set its app's variables.
+  variables: Record<string, string>[]
   refuse?: string
 }
+
+const railwayWorld = (start: Partial<RailwayWorld> = {}): RailwayWorld => ({ buckets: [], made: [], placed: {}, staged: {}, unmerged: 0, variables: [], ...start })
 
 function serveRailway(world: RailwayWorld) {
   const queries: string[] = []
@@ -113,6 +123,7 @@ function serveRailway(world: RailwayWorld) {
     const { query, variables } = JSON.parse(String(init?.body)) as { query: string; variables: Record<string, any> }
     queries.push(query)
     const data = (value: unknown) => Response.json({ data: value })
+    const regions = (patch: { buckets: Record<string, { region: string; isCreated: boolean }> }) => Object.fromEntries(Object.entries(patch.buckets).map(([id, entry]) => [id, entry.region]))
     if (world.refuse && query.includes(world.refuse)) return Response.json({ errors: [{ message: "Not Authorized" }] })
     if (query.includes("projectToken")) return data({ projectToken: { projectId: "proj-1", environmentId: "env-1" } })
     if (query.includes("buckets")) return data({ project: { buckets: { edges: world.buckets.map((node) => ({ node })) } } })
@@ -123,13 +134,38 @@ function serveRailway(world: RailwayWorld) {
       world.buckets.push(bucket)
       return data({ bucketCreate: { id: bucket.id } })
     }
-    if (query.includes("bucketS3Credentials")) return data({ bucketS3Credentials: world.credentials() })
+    if (query.includes("environmentPatchCommit")) {
+      Object.assign(world.placed, regions(variables.patch))
+      return data({ environmentPatchCommit: "commitChanges/env-1/1" })
+    }
+    if (query.includes("environmentStageChanges")) {
+      Object.assign(world.staged, regions(variables.input))
+      return data({ environmentStageChanges: { id: "patch-1" } })
+    }
+    if (query.includes("environment(id")) {
+      const buckets = Object.fromEntries(Object.entries(world.placed).map(([id, region]) => [id, { region }]))
+      return data({ environment: { unmergedChangesCount: world.unmerged || null, config: { buckets, services: { "svc-ascrivia": { deploy: { multiRegionConfig: { iad: { numReplicas: 1 } } } } } } } })
+    }
+    if (query.includes("variableCollectionUpsert")) {
+      assert.deepEqual([variables.input.projectId, variables.input.environmentId, variables.input.serviceId], ["proj-1", "env-1", "svc-ascrivia"], "on the circle's own app")
+      world.variables.push(variables.input.variables)
+      return data({ variableCollectionUpsert: true })
+    }
     return Response.json({ errors: [{ message: `unexpected ${query.slice(0, 40)}` }] })
   }) as typeof fetch
   return queries
 }
 
-const credentialsFor = (config: S3Config) => () => [{ endpoint: `${config.endpoint}/`, region: config.region, bucketName: config.bucket, accessKeyId: config.accessKeyId, secretAccessKey: config.secretAccessKey, urlStyle: "virtual" }]
+// What the circle sets its app's variables to: references Railway fills in with the bucket's address and keys.
+const POINTED = {
+  FILES_BUCKET: "${{files.BUCKET}}",
+  FILES_ENDPOINT: "${{files.ENDPOINT}}",
+  FILES_ACCESS_KEY_ID: "${{files.ACCESS_KEY_ID}}",
+  FILES_SECRET_ACCESS_KEY: "${{files.SECRET_ACCESS_KEY}}",
+  FILES_REGION: "${{files.REGION}}",
+}
+// The app's variables once Railway has filled them in and redeployed it.
+const REDEPLOYED = { ...ENV, FILES_BUCKET: BUCKET.bucket, FILES_ENDPOINT: BUCKET.endpoint, FILES_ACCESS_KEY_ID: BUCKET.accessKeyId, FILES_SECRET_ACCESS_KEY: BUCKET.secretAccessKey, FILES_REGION: "auto" }
 
 /* ---------- books -------------------------------------------------------------------------------------- */
 
@@ -234,117 +270,98 @@ async function main() {
     assert.deepEqual(await fileStorageView(setUp(db, bucket)), { where: "database", source: null, bucket: null, problem: null })
   })
 
-  await test("connected, the bucket is made in the circle's project, checked, and its keys kept sealed", async () => {
+  await test("connected, the bucket is made, put in the circle's environment near the app, and the app pointed at it", async () => {
     const db = createMemoryDb()
     const bucket = fakeBucket()
-    const world: RailwayWorld = { buckets: [{ id: "bkt-other", name: "photos" }], made: [], credentials: credentialsFor(BUCKET) }
+    const world = railwayWorld({ buckets: [{ id: "bkt-other", name: "photos" }] })
     try {
       await connect(db, world)
       assert.equal(await setUpFileStorage(setUp(db, bucket)), "made")
-      assert.deepEqual(world.made, [{ projectId: "proj-1", environmentId: "env-1", name: "files" }])
-      assert.equal(bucket.objects.size, 0, "the check file was removed")
-      assert.ok(bucket.addresses.some((address) => address.startsWith("PUT https://files-k2x9q.t3.storageapi.dev/ascrivia-check-")))
-      const record = await db.get<{ id: string; sealed: string; bucket: string }>("accountSecrets", FILE_STORAGE_ID)
-      assert.equal(record?.bucket, "files-k2x9q")
-      assert.ok(!record?.sealed.includes("tsec_very_secret"), "the secret key isn't kept readable")
-      assert.deepEqual((await bucketConfig(setUp(db, bucket)))?.config, BUCKET)
-      assert.deepEqual(await fileStorageView(setUp(db, bucket)), { where: "bucket", source: "railway", bucket: "files-k2x9q", problem: null })
-      assert.equal(await setUpFileStorage(setUp(db, bucket)), "ready", "and the next time, it's there")
-      assert.equal(world.made.length, 1)
+      assert.deepEqual(world.made, [{ projectId: "proj-1", name: "files" }])
+      assert.deepEqual(world.placed, { "bkt-2": "iad" }, "in the environment, in the region the app runs in")
+      assert.deepEqual(world.variables, [POINTED])
+      assert.deepEqual(await fileStorageView(setUp(db, bucket)), { where: "database", source: null, bucket: null, problem: RESTARTING })
+      assert.equal(await setUpFileStorage(setUp(db, bucket, ENV, Date.now() + RETRY_MS * 4)), "waiting", "Railway's redeploy brings the variables, so they aren't set again")
+      assert.equal(await setUpFileStorage(setUp(db, bucket), { force: true }), "made", "the owner's button sets them again")
+      assert.equal(world.made.length, 1, "without a second bucket")
+      assert.equal(world.variables.length, 2)
+      assert.equal(await setUpFileStorage(setUp(db, bucket, REDEPLOYED)), "ready")
+      assert.deepEqual(await fileStorageView(setUp(db, bucket, REDEPLOYED)), { where: "bucket", source: "environment", bucket: "files-k2x9q", problem: null })
     } finally {
       globalThis.fetch = realFetch
     }
   })
 
-  await test("a bucket named files that's already there is used rather than another made", async () => {
+  await test("a bucket named files is used rather than another made, and put in the environment if it was only made for the project", async () => {
     const db = createMemoryDb()
-    const world: RailwayWorld = { buckets: [{ id: "bkt-mine", name: "files" }], made: [], credentials: credentialsFor(BUCKET) }
+    const world = railwayWorld({ buckets: [{ id: "bkt-mine", name: "files" }], placed: { "bkt-mine": "sjc" } })
     try {
       await connect(db, world)
       assert.equal(await setUpFileStorage(setUp(db, fakeBucket())), "made")
       assert.equal(world.made.length, 0)
+      assert.deepEqual(world.placed, { "bkt-mine": "sjc" }, "already there, so left as it is")
+      assert.deepEqual(world.variables, [POINTED])
+      // As 0.1.2 and 0.1.3 left it: made for the project, never put in the environment.
+      const db2 = createMemoryDb()
+      const halfMade = railwayWorld({ buckets: [{ id: "bkt-half", name: "files" }] })
+      await connect(db2, halfMade)
+      assert.equal(await setUpFileStorage(setUp(db2, fakeBucket())), "made")
+      assert.deepEqual(halfMade.placed, { "bkt-half": "iad" })
+      assert.equal(halfMade.made.length, 0)
     } finally {
       globalThis.fetch = realFetch
     }
   })
 
-  await test("a circle restored into another project doesn't use the old project's bucket", async () => {
+  await test("with changes waiting on Railway's canvas the bucket waits with them, Railway refusing says what to do, and it waits before trying again", async () => {
     const db = createMemoryDb()
-    try {
-      await connect(db, { buckets: [], made: [], credentials: credentialsFor(BUCKET) })
-      assert.equal(await setUpFileStorage(setUp(db, fakeBucket())), "made")
-    } finally {
-      globalThis.fetch = realFetch
-    }
-    const elsewhere = { ...ENV, RAILWAY_PROJECT_ID: "proj-2" }
-    assert.equal(await bucketConfig(setUp(db, fakeBucket(), elsewhere)), null)
-    assert.equal((await fileStorageView(setUp(db, fakeBucket(), elsewhere))).where, "database")
-  })
-
-  await test("keys Railway hasn't given out yet, and Railway refusing, say what to do, and it waits before trying again", async () => {
-    const db = createMemoryDb()
-    const world: RailwayWorld = { buckets: [], made: [], credentials: () => [] }
+    const world = railwayWorld({ unmerged: 2 })
     const start = Date.now()
     hush()
     try {
       await connect(db, world)
       assert.equal(await setUpFileStorage(setUp(db, fakeBucket(), ENV, start)), "failed")
-      assert.match((await fileStorageView(setUp(db, fakeBucket()))).problem ?? "", /press Deploy there/)
+      assert.deepEqual([world.staged, world.placed], [{ "bkt-1": "iad" }, {}], "staged with the owner's changes, not deployed with them")
+      assert.equal(world.variables.length, 0, "the app isn't pointed at a bucket that isn't there yet")
+      assert.match((await fileStorageView(setUp(db, fakeBucket()))).problem ?? "", /Press Deploy there/)
       assert.equal(await setUpFileStorage(setUp(db, fakeBucket(), ENV, start + 60_000)), "waiting")
-      world.refuse = "bucketS3Credentials"
+      // The owner deploys what was waiting; then Railway won't let the circle set its variables.
+      Object.assign(world, { unmerged: 0, placed: world.staged, staged: {}, refuse: "variableCollectionUpsert" })
       assert.equal(await setUpFileStorage(setUp(db, fakeBucket(), ENV, start + 60_000), { force: true }), "failed", "the owner's button tries now")
-      assert.match((await fileStorageView(setUp(db, fakeBucket()))).problem ?? "", /Create → Bucket and name it “files”/)
+      assert.match((await fileStorageView(setUp(db, fakeBucket()))).problem ?? "", /Create → Bucket and name it “files”, then give the ascrivia service the FILES_ variables/)
       world.refuse = undefined
-      world.credentials = credentialsFor(BUCKET)
       assert.equal(await setUpFileStorage(setUp(db, fakeBucket(), ENV, start + 60_000 + RETRY_MS + 1)), "made", "and by itself once it's waited")
-      assert.equal((await fileStorageView(setUp(db, fakeBucket()))).problem, null)
+      assert.deepEqual([world.made.length, world.variables.length], [1, 1])
+      assert.equal((await fileStorageView(setUp(db, fakeBucket()))).problem, RESTARTING)
     } finally {
       globalThis.fetch = realFetch
       speak()
     }
   })
 
-  await test("a bucket whose keys were reset on Railway gets its new keys when it's checked, and keeps its old ones until then", async () => {
+  await test("a bucket whose keys 0.1.2 kept is still used, only in its own project, and the app is pointed at it once those keys stop working", async () => {
     const db = createMemoryDb()
-    const world: RailwayWorld = { buckets: [], made: [], credentials: credentialsFor(BUCKET) }
-    const start = Date.now()
+    const keyHex = deriveSecret("file-storage", SECRET)
+    const earlier = new Date(Date.now() - 2 * RETRY_MS).toISOString()
+    await db.put("accountSecrets", { id: FILE_STORAGE_ID, sealed: sealJson(keyHex, BUCKET, "ascrivia:file-storage:v1"), projectId: "proj-1", environmentId: "env-1", bucket: BUCKET.bucket, problem: null, triedAt: earlier })
+    assert.deepEqual((await bucketConfig(setUp(db, fakeBucket())))?.config, BUCKET)
+    assert.deepEqual(await fileStorageView(setUp(db, fakeBucket())), { where: "bucket", source: "railway", bucket: "files-k2x9q", problem: null })
+    const elsewhere = { ...ENV, RAILWAY_PROJECT_ID: "proj-2" }
+    assert.equal(await bucketConfig(setUp(db, fakeBucket(), elsewhere)), null, "a circle restored into another project doesn't use the old project's bucket")
+    assert.equal((await fileStorageView(setUp(db, fakeBucket(), elsewhere))).where, "database")
+    const world = railwayWorld({ buckets: [{ id: "bkt-1", name: "files" }], placed: { "bkt-1": "iad" } })
+    hush()
     try {
       await connect(db, world)
-      assert.equal(await setUpFileStorage(setUp(db, fakeBucket(), ENV, start)), "made")
-      const rekeyed = { ...BUCKET, accessKeyId: "tid_new", secretAccessKey: "tsec_new" }
-      const later = start + RETRY_MS + 1
-      hush()
-      assert.equal(await setUpFileStorage(setUp(db, fakeBucket(rekeyed), ENV, later)), "ready", "without a check, the saved keys are used")
-      // Railway can't say just now: the bucket keeps the keys it had, and says what went wrong.
-      world.credentials = () => []
-      assert.equal(await setUpFileStorage(setUp(db, fakeBucket(rekeyed), ENV, later), { recheck: true }), "failed")
-      assert.deepEqual((await bucketConfig(setUp(db, fakeBucket(rekeyed))))?.config, BUCKET)
-      assert.match((await fileStorageView(setUp(db, fakeBucket(rekeyed)))).problem ?? "", /hasn’t given out its keys/)
-      world.credentials = credentialsFor(rekeyed)
-      assert.equal(await setUpFileStorage(setUp(db, fakeBucket(rekeyed), ENV, later + 1), { force: true }), "made")
-      speak()
-      assert.deepEqual((await bucketConfig(setUp(db, fakeBucket(rekeyed))))?.config, rekeyed)
-      assert.equal(await setUpFileStorage(setUp(db, fakeBucket(rekeyed), ENV, later + 2), { force: true }), "ready", "keys that work are kept")
-    } finally {
-      speak()
-      globalThis.fetch = realFetch
-    }
-  })
-
-  await test("a bucket that gives back something else isn't used", async () => {
-    const db = createMemoryDb()
-    const bucket = fakeBucket()
-    const lying: S3Send = async (address, options) => {
-      const reply = await bucket.send(address, options)
-      return (options.method ?? "GET") === "GET" && reply.ok ? answer(200, "something else") : reply
-    }
-    try {
-      await connect(db, { buckets: [], made: [], credentials: credentialsFor(BUCKET) })
-      assert.equal(await setUpFileStorage({ ...setUp(db, bucket), s3: { send: lying, retryDelayMs: 1 } }), "failed")
-      assert.match((await fileStorageView(setUp(db, bucket))).problem ?? "", /gave back something different/)
-      assert.equal(await bucketConfig(setUp(db, bucket)), null)
+      assert.equal(await setUpFileStorage(setUp(db, fakeBucket())), "ready", "without a check, the kept keys are used")
+      assert.equal(await setUpFileStorage(setUp(db, fakeBucket()), { recheck: true }), "ready", "keys that still work are kept")
+      const rekeyed = fakeBucket({ ...BUCKET, accessKeyId: "tid_new", secretAccessKey: "tsec_new" })
+      assert.equal(await setUpFileStorage(setUp(db, rekeyed), { recheck: true }), "made", "reset on Railway: the app is pointed at the bucket instead")
+      assert.deepEqual(world.variables, [POINTED])
+      assert.deepEqual((await bucketConfig(setUp(db, rekeyed)))?.config, BUCKET, "and the kept keys stay until the redeploy: the files are only there")
     } finally {
       globalThis.fetch = realFetch
+      speak()
     }
   })
 

@@ -8,9 +8,11 @@
 //      FILES_URL_STYLE), which the Railway template sets from its own bucket (deploy/README.md). A circle run
 //      some other way can point them at any S3-compatible storage.
 //   2. A bucket the circle made itself. Once the owner has connected Railway (Settings → Usage), the
-//      five-minute housekeeping finds the project's bucket named "files" or makes one, checks it, and keeps
-//      its keys sealed in the database like the other secrets. They're tied to the Railway project and
-//      environment they came from, so a circle restored into a new project makes a bucket of its own.
+//      five-minute housekeeping finds the project's bucket named "files" or makes one, puts it in the
+//      circle's environment, and sets the app's FILES_ variables to reference it (${{files.BUCKET}} and
+//      so on), as the template does. Railway redeploys the app with them, and from then on they are (1).
+//      0.1.2 and 0.1.3 kept a bucket's keys sealed in the database instead; a bucket kept that way is
+//      still used, for this Railway project and environment only.
 //
 // Files already in the database move to the bucket a few at a time (moveFilesToBucket), and each one is
 // read back from the bucket before its copy in the database is let go.
@@ -24,10 +26,10 @@ import { blobKey, type BlobStore } from "../cloud/postgres-db"
 import { AppProblem } from "./apps"
 import type { BackupFileSource } from "./backups/files"
 import { S3Client, type S3Config, type S3Options } from "./backups/s3"
-import { openJson, sealJson } from "./crypto"
+import { openJson } from "./crypto"
 import { OutboundError } from "./outbound"
 import { sharedSql } from "./postgres"
-import { bucketCredentials, findOrCreateBucket, FILES_BUCKET_NAME, railwayIds, RailwayError, type BucketCredentials } from "./railway"
+import { findOrCreateBucket, FILES_BUCKET_NAME, railwayIds, RailwayError, pointAppAtBucket } from "./railway"
 import { railwayAccess, type RailwayDeps } from "./railway-access"
 
 type Env = Record<string, string | undefined>
@@ -56,6 +58,8 @@ interface FileStorageRecord extends CloudRecord {
   bucket: string | null
   // Why there isn't one yet, in words for the owner.
   problem: string | null
+  // When the app's FILES_ variables were pointed at the bucket, for Railway's redeploy to bring them.
+  pointedAt?: string | null
   triedAt: string | null
 }
 
@@ -136,22 +140,18 @@ async function checkBucket(config: S3Config, options?: S3Options): Promise<void>
   await store.delete(key)
 }
 
-const fromCredentials = (found: BucketCredentials): S3Config => ({
-  endpoint: found.endpoint.replace(/\/+$/, ""),
-  region: found.region || "auto",
-  bucket: found.bucketName,
-  accessKeyId: found.accessKeyId,
-  secretAccessKey: found.secretAccessKey,
-  urlStyle: found.urlStyle === "path" ? "path" : "virtual",
-})
-
 export type SetUpOutcome = "ready" | "made" | "waiting" | "not-connected" | "not-railway" | "failed"
+
+// Shown in Settings → Usage → Storage between pointing the app at the bucket and Railway's redeploy.
+export const RESTARTING = `Ascrivia has set itself up to use the bucket “${FILES_BUCKET_NAME}”, and Railway is restarting the app to start using it. That takes a minute or two. If this is still here after that, press Try again.`
 
 /**
  * Makes sure the circle has its bucket: on Railway, with Railway connected, it finds or makes the project's
- * bucket named "files", checks it and keeps its details. After a try that didn't work it waits RETRY_MS
- * before trying again by itself; `force` (the owner's button) tries now. A bucket it already has is checked
- * again with `force`, or `recheck` (files wouldn't go in), and its keys asked for again if they stopped working.
+ * bucket named "files", puts it in the circle's environment, and points the app's FILES_ variables at it, so
+ * Railway redeploys the app with the bucket (environmentBucket). It does that once, as a redeploy brings the
+ * variables; `force` (the owner's button) does it again. After a try that didn't work it waits RETRY_MS before
+ * trying again by itself. A bucket whose keys an older version kept is still used, and checked again with
+ * `force` or `recheck` (files wouldn't go in); if it stopped working, the app is pointed at the bucket instead.
  */
 export async function setUpFileStorage(deps: SetUpDeps, options: { force?: boolean; recheck?: boolean } = {}): Promise<SetUpOutcome> {
   if (environmentBucket(deps.env)) return "ready"
@@ -162,6 +162,8 @@ export async function setUpFileStorage(deps: SetUpDeps, options: { force?: boole
   if (saved && !options.force && !options.recheck) return "ready"
   if (saved && (await checkBucket(saved, deps.s3).then(() => true, () => false))) return "ready"
   const now = (deps.now ?? Date.now)()
+  const pointed = record?.pointedAt && record.projectId === here.projectId && record.environmentId === here.environmentId
+  if (!options.force && pointed) return "waiting"
   if (!options.force && record?.triedAt && now - Date.parse(record.triedAt) < RETRY_MS) return "waiting"
   const access = await railwayAccess(deps.railway).catch(() => null)
   if (!access) return "not-connected"
@@ -175,28 +177,26 @@ export async function setUpFileStorage(deps: SetUpDeps, options: { force?: boole
       environmentId: here.environmentId,
       bucket: saved ? saved.bucket : null,
       problem: null,
+      pointedAt: null,
       triedAt: new Date(now).toISOString(),
       ...change,
     })
   try {
     const bucket = await findOrCreateBucket(deps.env, access)
-    const found = await bucketCredentials(deps.env, access, bucket.id)
-    if (!found) {
+    if (!bucket.placed) {
       throw new AppProblem(
-        "Railway made the bucket but hasn’t given out its keys yet. If the project’s canvas on Railway shows changes waiting, press Deploy there. Ascrivia tries again in a few minutes.",
+        "Railway made the bucket, and it’s waiting with the other changes on the project’s canvas. Press Deploy there, and Ascrivia starts using it the next time it tries.",
       )
     }
-    const config = fromCredentials(found)
-    await checkBucket(config, deps.s3)
-    if (!deps.keyHex) throw new AppProblem("The server has no JWT_SECRET, so it can’t keep the bucket’s keys safely.")
-    await keep({ sealed: sealJson(deps.keyHex, config, SEAL_CONTEXT), bucket: config.bucket })
+    await pointAppAtBucket(deps.env, access)
+    await keep({ bucket: FILES_BUCKET_NAME, problem: RESTARTING, pointedAt: new Date(now).toISOString() })
     return "made"
   } catch (error) {
     const refused = error instanceof RailwayError && error.denied
     if (!refused && !(error instanceof AppProblem) && !(error instanceof RailwayError) && !(error instanceof OutboundError)) console.error("Making the circle's bucket failed:", error)
     await keep({
       problem: refused
-        ? `Railway didn’t let Ascrivia make a bucket with the access it has. On the project’s canvas, choose Create → Bucket and name it “${FILES_BUCKET_NAME}”, and Ascrivia uses it the next time it tries.`
+        ? `Railway didn’t let Ascrivia set up its bucket with the access it has. On the project’s canvas, choose Create → Bucket and name it “${FILES_BUCKET_NAME}”, then give the ascrivia service the FILES_ variables the deploying guide lists under Images and books.`
         : words(error, "Ascrivia couldn’t make its bucket just now. It tries again in a few minutes."),
     })
     return "failed"

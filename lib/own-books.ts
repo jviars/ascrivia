@@ -73,8 +73,27 @@ async function failure(response: Response): Promise<AuthError> {
   return new AuthError(payload?.message || (response.status === 404 ? "That book isn’t on your shelf any more." : "Ascrivia's server isn't available right now. Try again in a moment."))
 }
 
-/** Puts a book on the writer's shelf: the file, with an EPUB's text or a PDF's title and author as the browser read them. */
-export async function addOwnBook(file: File, made: { text: OwnBookText } | { title: string; author: string }): Promise<OwnBookView> {
+/** A signed-in POST that says how much of the upload has gone (0 to 1): fetch can't tell a page that. */
+async function postWithProgress(path: string, body: FormData, onProgress: (sent: number) => void): Promise<Response> {
+  const token = await getAuth().getAccessToken()
+  return new Promise((resolve, reject) => {
+    const request = new XMLHttpRequest()
+    request.open("POST", path)
+    if (token) request.setRequestHeader("authorization", `Bearer ${token}`)
+    request.upload.onprogress = (event) => {
+      if (event.lengthComputable) onProgress(event.loaded / event.total)
+    }
+    request.onload = () => resolve(new Response(request.responseText, { status: request.status, headers: { "content-type": request.getResponseHeader("content-type") ?? "application/json" } }))
+    request.onerror = () => reject(new AuthError(OFFLINE))
+    request.send(body)
+  })
+}
+
+/**
+ * Puts a book on the writer's shelf: the file, with an EPUB's text or a PDF's title and author as the browser
+ * read them. `onProgress` hears how much of it has been sent, from 0 to 1.
+ */
+export async function addOwnBook(file: File, made: { text: OwnBookText } | { title: string; author: string }, onProgress?: (sent: number) => void): Promise<OwnBookView> {
   const form = new FormData()
   form.set("file", file, file.name)
   if ("text" in made) form.set("text", new Blob([JSON.stringify(made.text)], { type: "application/json" }), "text.json")
@@ -82,7 +101,7 @@ export async function addOwnBook(file: File, made: { text: OwnBookText } | { tit
     form.set("title", made.title)
     form.set("author", made.author)
   }
-  const response = await signedInFetch("/api/books", { method: "POST", body: form })
+  const response = onProgress ? await postWithProgress("/api/books", form, onProgress) : await signedInFetch("/api/books", { method: "POST", body: form })
   if (!response.ok) throw await failure(response)
   const payload = (await response.json()) as { ok: boolean; book?: OwnBookView; message?: string }
   if (!payload.ok || !payload.book) throw new AuthError(payload.message || "Something went wrong. Try again.")

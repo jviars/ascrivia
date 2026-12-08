@@ -35,6 +35,7 @@ import {
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
+import { Progress } from "@/components/ui/progress"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { formatBytes } from "@/components/usage/format"
 import { useCloudQuery } from "@/hooks/use-cloud-query"
@@ -84,6 +85,8 @@ const madeUpTitle = (title: string) => !title || /^(untitled|microsoft word - )|
 
 type Uploads = { books: OwnBookView[]; shared: OwnBookView[]; maxBytes: number; canTakeDown: boolean }
 type Open = { item: LibraryItem; book: ReaderBook | null }
+// A book on its way in: read in the browser, sent (`sent`, 0 to 1), then saved by the server.
+type Adding = { name: string; size: number; step: "reading" | "sending" | "saving"; sent: number }
 
 export default function LibraryPage() {
   return (
@@ -112,7 +115,7 @@ function LibraryShelves() {
   const [shelves, setShelves] = useState<ShelfView[]>([])
   const [problem, setProblem] = useState<string | null>(null)
 
-  const [adding, setAdding] = useState<string | null>(null)
+  const [adding, setAdding] = useState<Adding | null>(null)
   const [opening, setOpening] = useState<string | null>(null)
   const [open, setOpen] = useState<Open | null>(null)
   const [details, setDetails] = useState<LibraryItem | null>(null)
@@ -176,7 +179,7 @@ function LibraryShelves() {
     if (!kind) return notifyFailure(null, "Choose an EPUB or a PDF.")
     const maxBytes = uploads?.maxBytes ?? 0
     if (maxBytes > 0 && file.size > maxBytes) return notifyFailure(null, `${file.name} is ${formatBytes(file.size)}. This circle takes books up to ${formatBytes(maxBytes)}.`)
-    setAdding(file.name)
+    setAdding({ name: file.name, size: file.size, step: "reading", sent: 0 })
     try {
       let made: Parameters<typeof addOwnBook>[1]
       let cover: Blob | null = null
@@ -190,7 +193,12 @@ function LibraryShelves() {
         })
         made = { title: madeUpTitle(pdf.title) ? nameOf(file) : pdf.title, author: pdf.author }
       }
-      let book = await addOwnBook(file, made)
+      setAdding((current) => current && { ...current, step: "sending" })
+      let book = await addOwnBook(file, made, (sent) =>
+        // A whole percent at a time; once it has all gone, the server is saving it.
+        setAdding((current) => (current && Math.floor(sent * 100) !== Math.floor(current.sent * 100) ? { ...current, sent, step: sent >= 1 ? "saving" : "sending" } : current)),
+      )
+      setAdding((current) => current && { ...current, step: "saving" })
       // The EPUB's own cover, if it has one; the book is there either way.
       if (cover) {
         const coverId = await uploadImage(new File([cover], "cover", { type: cover.type }), "cover").catch(() => null)
@@ -275,6 +283,7 @@ function LibraryShelves() {
           if (file) void add(file)
         }}
       />
+      {adding ? <AddingBook adding={adding} /> : null}
       <LibraryTabs active={tab} counts={counts} sharedCount={sharedWithMe?.length} />
 
       <div className="mb-6 space-y-3">
@@ -510,6 +519,26 @@ function Choice({ label, value, options, onChange }: { label: string; value: str
         ))}
       </SelectContent>
     </Select>
+  )
+}
+
+/** A book on its way into the Library: what's happening, and how much of it has been sent. */
+function AddingBook({ adding }: { adding: Adding }) {
+  const sent = Math.floor(adding.sent * 100)
+  const doing =
+    adding.step === "reading" ? "Reading the book…" : adding.step === "sending" ? `Uploading · ${sent}% of ${formatBytes(adding.size)}` : "Saving it to your Library…"
+  return (
+    <div role="status" className="mb-6 rounded-xl border border-border/70 bg-card p-4">
+      <div className="mb-2 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 text-sm">
+        <span className="min-w-0 truncate font-medium">{adding.name}</span>
+        <span className="text-muted-foreground">{doing}</span>
+      </div>
+      <Progress
+        value={adding.step === "saving" ? 100 : adding.step === "sending" ? sent : 0}
+        aria-label={`Adding ${adding.name}`}
+        className={cn("h-1.5 bg-overlay/[0.08]", adding.step === "saving" && "animate-pulse")}
+      />
+    </div>
   )
 }
 
