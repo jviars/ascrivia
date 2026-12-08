@@ -171,7 +171,7 @@ export default function UsageSection() {
       {hosting ? <ServicesPanel o={hosting} /> : null}
       {hosting ? <WeekPanel o={hosting} /> : null}
 
-      <StoragePanel report={report} />
+      <StoragePanel report={report} onChanged={() => void load(false)} />
       <SharePanel report={report} />
       <MembersPanel report={report} />
       {onRailway ? <PlanPanel report={report} primary={!warningsOfferAButton(report) && connected} /> : null}

@@ -3,6 +3,7 @@
 // and never sent back. For the circle's owner only, and only on Railway.
 
 import { BAD_REQUEST, notReady, readBody, refuse, reply, requireCapability, STARTING, TOO_MANY } from "@/lib/server/access-routes"
+import { tendFileStorage } from "@/lib/server/file-storage"
 import { forgetHosting } from "@/lib/server/hosting"
 import { slidingWindow } from "@/lib/server/rate-limit"
 import { RailwayError } from "@/lib/server/railway"
@@ -33,6 +34,8 @@ export async function POST(request: Request) {
       throw error
     }
     forgetHosting()
+    // Connecting is what lets the circle make its bucket: start now rather than at the next housekeeping.
+    void tendFileStorage({ force: true }).catch(() => undefined)
     return reply({})
   } catch (error) {
     console.error("Saving the Railway token failed:", error)

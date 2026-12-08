@@ -7,7 +7,8 @@
 
 import assert from "node:assert/strict"
 import { createMemoryDb, QUERY_LIMIT, type CloudCollection, type CloudDb, type CloudQuery, type CloudRecord, type CloudWhere } from "../lib/cloud/local-db"
-import { createPostgresDb, type PostgresCloudDb } from "../lib/cloud/postgres-db"
+import { blobKey, createPostgresDb, type BlobStore, type PostgresCloudDb } from "../lib/cloud/postgres-db"
+import { moveFilesToBucket } from "../lib/server/files"
 import type { MediaRecord } from "../lib/community/types"
 import {
   collectionUsage,
@@ -322,6 +323,57 @@ async function main() {
     assert.equal(await mine.postgres.get("media", "img_1"), null)
     assert.deepEqual(await theirs.postgres.get("users", "u1"), { id: "u1", name: "theirs" })
     await assert.rejects(() => createPostgresDb(sql).clearAll(), /only allowed on a prefixed test database/)
+  })
+
+  await test("files in a bucket: new ones go there, old ones move, reads and deletes reach it, and a lost one comes back from a backup", async () => {
+    const prefix = testPrefix()
+    const kept = new Map<string, Buffer>()
+    const store: BlobStore = {
+      put: async (key, bytes) => void kept.set(key, Buffer.from(bytes)),
+      get: async (key) => kept.get(key) ?? null,
+      delete: async (key) => void kept.delete(key),
+    }
+    let bucket: BlobStore | null = null
+    const backups = new Map<string, Buffer>()
+    const db = createPostgresDb(sql, { collectionPrefix: prefix, files: async () => bucket, recover: async (id, size) => (backups.get(id)?.length === size ? backups.get(id)! : null) })
+    made.push(db)
+    const file = (id: string, text: string, mime: string): MediaRecord => ({ id, ownerId: "u_ada", blob: new Blob([text], { type: mime }), mime, width: 0, height: 0, createdAt: "2026-12-01T00:00:00Z" })
+    const where = async () =>
+      (await sql<{ id: string; in_bucket: boolean; size: number }[]>`select id, bytes is null as in_bucket, size from public.media_blobs where starts_with(id, ${prefix}) order by id`).map((row) => [
+        row.id.slice(prefix.length),
+        row.in_bucket,
+        row.size,
+      ])
+    const text = async (id: string) => (await (await db.get<MediaRecord>("media", id))?.blob.text()) ?? null
+
+    await db.put("media", file("img_old", "old picture", "image/png"))
+    bucket = store
+    await db.put("media", file("file_book", "%PDF-1.7 a book", "application/pdf"))
+    assert.deepEqual(await where(), [["file_book", true, 15], ["img_old", false, 11]], "with a bucket, the database keeps only the note")
+    assert.deepEqual([...kept.keys()], [blobKey(`${prefix}file_book`)])
+    assert.equal(await text("file_book"), "%PDF-1.7 a book")
+    assert.equal((await db.get<MediaRecord>("media", "file_book"))?.blob.type, "application/pdf")
+
+    assert.deepEqual(await moveFilesToBucket(sql, store, { prefix }), { moved: 1, left: 0 })
+    assert.deepEqual(await where(), [["file_book", true, 15], ["img_old", true, 11]])
+    assert.equal(await text("img_old"), "old picture")
+
+    kept.delete(blobKey(`${prefix}img_old`))
+    backups.set(`${prefix}img_old`, Buffer.from("old picture"))
+    assert.equal(await text("img_old"), "old picture", "back from the backup")
+    assert.ok(kept.has(blobKey(`${prefix}img_old`)), "and kept in the bucket again")
+    kept.delete(blobKey(`${prefix}file_book`))
+    assert.equal(await db.get("media", "file_book"), null, "a file nobody has reads as no file")
+
+    bucket = null
+    kept.delete(blobKey(`${prefix}img_old`))
+    assert.equal(await text("img_old"), "old picture", "without a bucket, back from the backup into the database")
+    assert.deepEqual((await where())[1], ["img_old", false, 11])
+
+    bucket = store
+    await db.put("media", file("img_new", "new", "image/png"))
+    await db.delete("media", "img_new")
+    assert.ok(!kept.has(blobKey(`${prefix}img_new`)), "deleting a file removes it from the bucket")
   })
 
   await test("usage: the database, each collection, images, and each writer's writing and images", async () => {

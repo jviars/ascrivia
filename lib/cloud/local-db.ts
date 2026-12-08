@@ -60,6 +60,9 @@ export const CLOUD_COLLECTIONS = [
   // One record per writer for the first-run guide on the desk: whether they hid it, and the steps they did
   // that the circle can't see for itself (lib/server/getting-started.ts). Only the server reads it.
   "gettingStarted",
+  // Books writers upload to read, each only for the one who uploaded it (lib/server/own-books.ts). Their
+  // files are "media" records. Only the server reads them, for their owner.
+  "ownBooks",
 ] as const
 
 export type CloudCollection = (typeof CLOUD_COLLECTIONS)[number]

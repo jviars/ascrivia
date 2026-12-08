@@ -3,7 +3,8 @@
 // runs at a time.
 //
 //   pg_dump  →  lock with the passphrase (format.ts)  →  upload in parts (s3.ts)  →  check it's listed
-//   with the size that was sent  →  remove all but the newest `keep`
+//   with the size that was sent  →  copy the new files from the circle's bucket (files.ts)  →  remove all
+//   but the newest `keep`
 //
 // It never keeps anything it hasn't checked: a dump that fails half way, an upload that fails half way or a
 // file the storage doesn't list afterwards is an error in plain words, and nothing is removed after one.
@@ -18,8 +19,11 @@ import type { FieldValues } from "../../apps/fields"
 import type { CloudDb, CloudRecord } from "../../cloud/local-db"
 import { AppProblem } from "../apps"
 import type { AppContext } from "../apps/types"
+import { bucketFileSource } from "../files"
 import { OutboundError } from "../outbound"
+import { deriveSecret } from "../stack"
 import { dumpDatabase } from "./dump"
+import { backUpFiles, type BackupFileSource } from "./files"
 import { encryptBackup, type EncryptOptions } from "./format"
 import { S3Client, type S3Config, type StoredObject } from "./s3"
 
@@ -96,6 +100,8 @@ interface StateRecord extends CloudRecord {
   listedAt: string | null
   last: { at: string; bytes: number } | null
   warning: string | null
+  // Copies of files that have left the circle, and when that was first seen (./files.ts).
+  filesGone?: Record<string, string>
 }
 
 async function loadState(db: CloudDb): Promise<StateRecord> {
@@ -149,7 +155,12 @@ export interface BackupRuntime {
   dump?: () => AsyncIterable<Buffer>
   encrypt?: EncryptOptions
   now?: () => Date
+  // The files kept in the circle's bucket; null for none. Left out, the circle's own (lib/server/files.ts).
+  files?: BackupFileSource | null
 }
+
+// How long a backup spends copying files before it leaves the rest for the next one.
+const FILES_MS = 12 * 60_000
 
 export interface BackupResult {
   key: string
@@ -157,6 +168,8 @@ export interface BackupResult {
   bytes: number
   seconds: number
   removed: number
+  // Files from the bucket copied this time, and new ones left for the next backup.
+  files: { copied: number; left: number } | null
   // Something went wrong after the backup was safe, like not being able to remove an old one.
   warning: string | null
 }
@@ -192,16 +205,32 @@ async function perform(context: AppContext, runtime: BackupRuntime, phase: (next
     )
   }
 
+  // The files the dump doesn't hold. Trouble here leaves the dump that's safe, and says so.
+  let warning: string | null = null
+  let files: BackupResult["files"] = null
+  let filesGone = (await loadState(context.db)).filesGone ?? {}
+  const source =
+    runtime.files !== undefined ? runtime.files : await bucketFileSource({ db: context.db, keyHex: deriveSecret("file-storage", context.env.JWT_SECRET ?? ""), env: context.env })
+  if (source) {
+    phase("files")
+    try {
+      const copied = await backUpFiles(client, { name, passphrase: settings.passphrase, keep: settings.keep, source, gone: filesGone, now: clock(), deadline: Date.now() + FILES_MS, encrypt: runtime.encrypt })
+      files = { copied: copied.copied, left: copied.left }
+      filesGone = copied.gone
+    } catch (error) {
+      warning = `The backup of the database is safe, but the images and books in the circle’s bucket weren’t all copied: ${error instanceof AppProblem || error instanceof OutboundError ? error.message : "the storage or the bucket refused."} The next backup tries again.`
+    }
+  }
+
   // The oldest go first, so if the storage stops letting us remove files it is the oldest that stay.
   phase("tidying")
   const gone = new Set<string>()
-  let warning: string | null = null
   for (const backup of toRemove(listed, settings.keep, key).reverse()) {
     try {
       await client.deleteObject(backup.key)
       gone.add(backup.key)
     } catch (error) {
-      warning = `The newest backup is safe, but an old one couldn’t be removed: ${error instanceof AppProblem ? error.message : "the storage refused."}`
+      warning ??= `The newest backup is safe, but an old one couldn’t be removed: ${error instanceof AppProblem ? error.message : "the storage refused."}`
       break
     }
   }
@@ -214,8 +243,9 @@ async function perform(context: AppContext, runtime: BackupRuntime, phase: (next
     listedAt: finished.toISOString(),
     last: { at: started.toISOString(), bytes: sent.bytes },
     warning,
+    filesGone,
   })
-  return { key, bytes: sent.bytes, seconds: Math.max(0, Math.round((finished.getTime() - started.getTime()) / 1000)), removed: gone.size, warning }
+  return { key, bytes: sent.bytes, seconds: Math.max(0, Math.round((finished.getTime() - started.getTime()) / 1000)), removed: gone.size, files, warning }
 }
 
 /**
@@ -231,7 +261,9 @@ export async function runBackup(context: AppContext, runtime: BackupRuntime = {}
     const result = await perform(context, runtime, (phase) => {
       if (now.running) now.running.phase = phase
     })
-    now.outcome = { at: new Date().toISOString(), ok: true, message: `Backed up (${formatSize(result.bytes)}).${result.warning ? ` ${result.warning}` : ""}` }
+    const copied = result.files?.copied ? ` Copied ${result.files.copied} new ${result.files.copied === 1 ? "file" : "files"} from the circle’s bucket.` : ""
+    const later = result.files?.left ? ` ${result.files.left} more will be copied at the next backup.` : ""
+    now.outcome = { at: new Date().toISOString(), ok: true, message: `Backed up (${formatSize(result.bytes)}).${copied}${later}${result.warning ? ` ${result.warning}` : ""}` }
     return result
   } catch (error) {
     // The same words appFailed records (lib/server/apps-service.ts): an AppProblem or an OutboundError is written for the owner.

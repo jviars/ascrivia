@@ -1,0 +1,460 @@
+// Checks where the circle keeps files, without the internet or a database: the bucket's addresses (Railway's
+// buckets are named in the host, not the path), making the bucket on Railway by itself (the bucket is found or
+// made, checked and its keys kept sealed; not on Railway, not connected, Railway refusing, keys not given out
+// yet, waiting before trying again, a circle restored into another project), backups copying the bucket's
+// files and getting one back, and the books writers add to read (what a file is, an EPUB's text cleaned, only
+// ever the owner's, the limits) with an EPUB read the way the browser reads it.
+// Run with `npm run test:files`.
+
+import assert from "node:assert/strict"
+import { Window } from "happy-dom"
+import JSZip from "jszip"
+import { createMemoryDb, type CloudDb } from "../lib/cloud/local-db"
+import { readEpub } from "../lib/epub-import"
+import { READER_COVER_ID } from "../lib/reader-book"
+import { backUpFiles, fileBackupKey, recoverFile, type BackupFileSource } from "../lib/server/backups/files"
+import { S3Client, signRequest, type S3Config, type S3Send } from "../lib/server/backups/s3"
+import { bucketConfig, environmentBucket, fileStorageView, FILE_STORAGE_ID, RETRY_MS, setUpFileStorage, type SetUpDeps } from "../lib/server/files"
+import type { OutboundOptions, OutboundResponse } from "../lib/server/outbound"
+import { addOwnBook, bookFormatOf, cleanReaderBook, deleteOwnBook, listOwnBooks, MAX_BOOK_BYTES, ownBookFile, titleFromFileName } from "../lib/server/own-books"
+import { deriveSecret } from "../lib/server/stack"
+
+const results: { name: string; error?: string }[] = []
+
+async function test(name: string, run: () => void | Promise<void>) {
+  try {
+    await run()
+    results.push({ name })
+  } catch (error) {
+    results.push({ name, error: error instanceof Error ? (error.stack ?? error.message) : String(error) })
+  }
+}
+
+/* ---------- a bucket, as Railway's are: named in the host ---------------------------------------------- */
+
+const answer = (status: number, body: string | Buffer = ""): OutboundResponse => {
+  const buffer = Buffer.isBuffer(body) ? body : Buffer.from(body)
+  return { status, ok: status >= 200 && status < 300, headers: {}, body: buffer, text: () => buffer.toString("utf8"), json: <T>() => JSON.parse(buffer.toString("utf8")) as T }
+}
+
+const BUCKET: S3Config = { endpoint: "https://t3.storageapi.dev", region: "auto", bucket: "files-k2x9q", accessKeyId: "tid_abc", secretAccessKey: "tsec_very_secret", urlStyle: "virtual" }
+
+/** A bucket that checks each request is signed for the address it went to, and names the bucket in the host. */
+function fakeBucket(config: S3Config = BUCKET) {
+  const objects = new Map<string, Buffer>()
+  const addresses: string[] = []
+  let missing = false
+  const send: S3Send = async (address: string, options: OutboundOptions) => {
+    const url = new URL(address)
+    addresses.push(`${options.method ?? "GET"} ${url.origin}${url.pathname}`)
+    const headers = Object.fromEntries(Object.entries(options.headers ?? {}).map(([name, value]) => [name.toLowerCase(), value]))
+    const found = /Credential=[^/]+\/\d{8}\/[^/]+\/s3\/aws4_request, SignedHeaders=([^,]+), Signature=([0-9a-f]{64})$/.exec(headers.authorization ?? "")
+    assert.ok(found, "the request is signed")
+    const date = headers["x-amz-date"]
+    const extra: Record<string, string> = {}
+    for (const name of found[1].split(";")) if (name !== "host" && name !== "x-amz-date") extra[name] = headers[name]
+    const again = signRequest({
+      method: options.method ?? "GET",
+      url,
+      headers: extra,
+      payloadHash: headers["x-amz-content-sha256"],
+      region: config.region,
+      service: "s3",
+      accessKeyId: config.accessKeyId,
+      secretAccessKey: config.secretAccessKey,
+      date: new Date(`${date.slice(0, 4)}-${date.slice(4, 6)}-${date.slice(6, 8)}T${date.slice(9, 11)}:${date.slice(11, 13)}:${date.slice(13, 15)}Z`),
+    })
+    assert.equal(again.authorization.split("Signature=")[1], found[2], "signed for the host it went to")
+    if (missing) return answer(404, "<Error><Code>NoSuchBucket</Code></Error>")
+    assert.equal(url.host, `${config.bucket}.t3.storageapi.dev`, "the bucket is in the host")
+    const key = decodeURIComponent(url.pathname.slice(1))
+    const method = options.method ?? "GET"
+    if (method === "GET" && key === "") {
+      const prefix = url.searchParams.get("prefix") ?? ""
+      const names = [...objects.keys()].filter((name) => name.startsWith(prefix)).sort()
+      return answer(200, `<ListBucketResult><IsTruncated>false</IsTruncated>${names.map((name) => `<Contents><Key>${name}</Key><LastModified>2026-12-01T00:00:00.000Z</LastModified><Size>${objects.get(name)!.length}</Size></Contents>`).join("")}</ListBucketResult>`)
+    }
+    if (method === "GET") {
+      const stored = objects.get(key)
+      return stored ? answer(200, stored) : answer(404, "<Error><Code>NoSuchKey</Code></Error>")
+    }
+    if (method === "PUT") {
+      objects.set(key, Buffer.isBuffer(options.body) ? options.body : Buffer.from(options.body ?? ""))
+      return answer(200)
+    }
+    if (method === "DELETE") {
+      objects.delete(key)
+      return answer(204)
+    }
+    return answer(400, "<Error><Code>InvalidRequest</Code></Error>")
+  }
+  return { send, objects, addresses, client: () => new S3Client(config, { send, retryDelayMs: 1 }), lose: () => (missing = true) }
+}
+
+/* ---------- Railway, as a stand-in for fetch ------------------------------------------------------------ */
+
+const SECRET = "super-secret-jwt-token-with-at-least-32-characters-long"
+const ENV = { RAILWAY_PROJECT_ID: "proj-1", RAILWAY_ENVIRONMENT_ID: "env-1", RAILWAY_SERVICE_ID: "svc-ascrivia", RAILWAY_PROJECT_NAME: "Tuesday Writers", DATABASE_URL: "postgres://x" }
+const realFetch = globalThis.fetch
+
+interface RailwayWorld {
+  buckets: { id: string; name: string }[]
+  made: unknown[]
+  credentials: () => unknown[]
+  refuse?: string
+}
+
+function serveRailway(world: RailwayWorld) {
+  const queries: string[] = []
+  globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+    const { query, variables } = JSON.parse(String(init?.body)) as { query: string; variables: Record<string, any> }
+    queries.push(query)
+    const data = (value: unknown) => Response.json({ data: value })
+    if (world.refuse && query.includes(world.refuse)) return Response.json({ errors: [{ message: "Not Authorized" }] })
+    if (query.includes("projectToken")) return data({ projectToken: { projectId: "proj-1", environmentId: "env-1" } })
+    if (query.includes("buckets")) return data({ project: { buckets: { edges: world.buckets.map((node) => ({ node })) } } })
+    if (query.includes("project(id")) return data({ project: { name: "Tuesday Writers" } })
+    if (query.includes("bucketCreate")) {
+      world.made.push(variables.input)
+      const bucket = { id: `bkt-${world.buckets.length + 1}`, name: variables.input.name }
+      world.buckets.push(bucket)
+      return data({ bucketCreate: { id: bucket.id } })
+    }
+    if (query.includes("bucketS3Credentials")) return data({ bucketS3Credentials: world.credentials() })
+    return Response.json({ errors: [{ message: `unexpected ${query.slice(0, 40)}` }] })
+  }) as typeof fetch
+  return queries
+}
+
+const credentialsFor = (config: S3Config) => () => [{ endpoint: `${config.endpoint}/`, region: config.region, bucketName: config.bucket, accessKeyId: config.accessKeyId, secretAccessKey: config.secretAccessKey, urlStyle: "virtual" }]
+
+/* ---------- books -------------------------------------------------------------------------------------- */
+
+const PDF = Buffer.from("%PDF-1.7\n1 0 obj << /Type /Catalog >> endobj\ntrailer << /Root 1 0 R >>\n%%EOF\n")
+const ZIP = Buffer.from([0x50, 0x4b, 0x03, 0x04, 0x14, 0x00, 0x00, 0x00])
+
+async function epubFile(options: { nav?: boolean; ncx?: boolean; lockChapters?: boolean; fontsOnly?: boolean } = {}): Promise<Blob> {
+  const zip = new JSZip()
+  zip.file("mimetype", "application/epub+zip")
+  zip.file("META-INF/container.xml", `<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>`)
+  const manifest = [
+    `<item id="c1" href="text/one.xhtml" media-type="application/xhtml+xml"/>`,
+    `<item id="c2" href="text/two%20words.xhtml" media-type="application/xhtml+xml"/>`,
+    `<item id="blank" href="text/blank.xhtml" media-type="application/xhtml+xml"/>`,
+    options.nav === false ? "" : `<item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>`,
+    options.ncx ? `<item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/>` : "",
+  ].join("")
+  zip.file(
+    "OEBPS/content.opf",
+    `<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>The  Lighthouse</dc:title><dc:creator>Ada Wren</dc:creator><dc:creator>Sam Holt</dc:creator></metadata><manifest>${manifest}</manifest><spine${options.ncx ? ' toc="ncx"' : ""}><itemref idref="nav"/><itemref idref="c1"/><itemref idref="blank"/><itemref idref="c2"/></spine></package>`,
+  )
+  const page = (body: string) => `<?xml version="1.0" encoding="UTF-8"?><html xmlns="http://www.w3.org/1999/xhtml"><head><title>x</title><script>alert(1)</script></head><body>${body}</body></html>`
+  zip.file("OEBPS/text/one.xhtml", page(`<h1>One</h1><p onclick="steal()">It was <em>night</em>. <a href="two%20words.xhtml#start">Next</a> <a href="https://example.com/">site</a></p><img src="../images/a.png"/><script>alert(2)</script>`))
+  zip.file("OEBPS/text/two words.xhtml", page(`<h2>Second heading</h2><p>Morning came.</p>`))
+  zip.file("OEBPS/text/blank.xhtml", page(`<div><img src="../images/cover.png"/></div>`))
+  if (options.nav !== false) {
+    zip.file("OEBPS/nav.xhtml", page(`<nav xmlns:epub="http://www.idpf.org/2007/ops" epub:type="toc"><ol><li><a href="text/one.xhtml">Chapter One: Night</a></li><li><a href="text/two%20words.xhtml#start">Chapter Two</a></li></ol></nav>`))
+  }
+  if (options.ncx) {
+    zip.file(
+      "OEBPS/toc.ncx",
+      `<?xml version="1.0"?><ncx xmlns="http://www.daisy.org/z3986/2005/ncx/" version="2005-1"><navMap><navPoint id="p1"><navLabel><text>From the NCX</text></navLabel><content src="text/one.xhtml"/></navPoint></navMap></ncx>`,
+    )
+  }
+  if (options.lockChapters || options.fontsOnly) {
+    const uri = options.lockChapters ? "OEBPS/text/one.xhtml" : "OEBPS/fonts/serif.otf"
+    zip.file("META-INF/encryption.xml", `<?xml version="1.0"?><encryption xmlns="urn:oasis:names:tc:opendocument:xmlns:container" xmlns:enc="http://www.w3.org/2001/04/xmlenc#"><enc:EncryptedData><enc:CipherData><enc:CipherReference URI="${uri}"/></enc:CipherData></enc:EncryptedData></encryption>`)
+  }
+  return new Blob([await zip.generateAsync({ type: "arraybuffer" })], { type: "application/epub+zip" })
+}
+
+async function main() {
+  const quiet = { warn: console.warn, error: console.error }
+  const hush = () => Object.assign(console, { warn: () => {}, error: () => {} })
+  const speak = () => Object.assign(console, quiet)
+
+  /* ---------- the bucket's address ---------- */
+
+  await test("a Railway bucket is named in the host, and the path holds only the file's name", async () => {
+    const bucket = fakeBucket()
+    const client = bucket.client()
+    await client.putObject("media/img_abc", Buffer.from("hello"), "image/png")
+    assert.deepEqual(await client.getObjectIfThere("media/img_abc", 100), Buffer.from("hello"))
+    assert.equal(await client.getObjectIfThere("media/img_missing", 100), null, "a missing file is null")
+    assert.deepEqual((await client.list("media/")).map((entry) => entry.key), ["media/img_abc"])
+    assert.deepEqual(bucket.addresses.slice(0, 3), ["PUT https://files-k2x9q.t3.storageapi.dev/media/img_abc", "GET https://files-k2x9q.t3.storageapi.dev/media/img_abc", "GET https://files-k2x9q.t3.storageapi.dev/media/img_missing"])
+    assert.equal(bucket.addresses[3], "GET https://files-k2x9q.t3.storageapi.dev/")
+    bucket.lose()
+    await assert.rejects(client.getObjectIfThere("media/img_abc", 100), "a missing bucket isn't a missing file")
+  })
+
+  await test("the FILES_ variables name a bucket of the owner's own, which Ascrivia then uses as it is", () => {
+    assert.equal(environmentBucket({}), null)
+    assert.equal(environmentBucket({ FILES_BUCKET: "b", FILES_ENDPOINT: "https://s3.example.com" }), null, "not without keys")
+    assert.deepEqual(environmentBucket({ FILES_BUCKET: "b", FILES_ENDPOINT: "https://s3.example.com/", FILES_ACCESS_KEY_ID: "k", FILES_SECRET_ACCESS_KEY: "s" }), {
+      endpoint: "https://s3.example.com",
+      region: "auto",
+      bucket: "b",
+      accessKeyId: "k",
+      secretAccessKey: "s",
+      urlStyle: "virtual",
+    })
+    assert.equal(environmentBucket({ FILES_BUCKET: "b", FILES_ENDPOINT: "https://minio.example.com", FILES_ACCESS_KEY_ID: "k", FILES_SECRET_ACCESS_KEY: "s", FILES_URL_STYLE: "path", FILES_REGION: "us-east-1" })?.urlStyle, "path")
+  })
+
+  /* ---------- making the bucket ---------- */
+
+  const access = await import("../lib/server/railway-access")
+  const setUp = (db: CloudDb, bucket: ReturnType<typeof fakeBucket>, env: Record<string, string> = ENV, now = Date.now()): SetUpDeps => ({
+    db,
+    keyHex: deriveSecret("file-storage", SECRET),
+    env,
+    now: () => now,
+    railway: { db, keyHex: deriveSecret("railway-access", SECRET), env, now: () => now },
+    s3: { send: bucket.send, retryDelayMs: 1 },
+  })
+  const connect = async (db: CloudDb, world: RailwayWorld) => {
+    serveRailway(world)
+    await access.saveRailwayAccess({ db, keyHex: deriveSecret("railway-access", SECRET), env: ENV }, "usr_owner", { method: "token", token: "project-token-123" })
+  }
+
+  await test("off Railway, and before Railway is connected, nothing is made", async () => {
+    const db = createMemoryDb()
+    const bucket = fakeBucket()
+    assert.equal(await setUpFileStorage({ ...setUp(db, bucket), env: {} }), "not-railway")
+    assert.equal(await setUpFileStorage(setUp(db, bucket)), "not-connected")
+    assert.deepEqual(await fileStorageView(setUp(db, bucket)), { where: "database", source: null, bucket: null, problem: null })
+  })
+
+  await test("connected, the bucket is made in the circle's project, checked, and its keys kept sealed", async () => {
+    const db = createMemoryDb()
+    const bucket = fakeBucket()
+    const world: RailwayWorld = { buckets: [{ id: "bkt-other", name: "photos" }], made: [], credentials: credentialsFor(BUCKET) }
+    try {
+      await connect(db, world)
+      assert.equal(await setUpFileStorage(setUp(db, bucket)), "made")
+      assert.deepEqual(world.made, [{ projectId: "proj-1", environmentId: "env-1", name: "files" }])
+      assert.equal(bucket.objects.size, 0, "the check file was removed")
+      assert.ok(bucket.addresses.some((address) => address.startsWith("PUT https://files-k2x9q.t3.storageapi.dev/ascrivia-check-")))
+      const record = await db.get<{ id: string; sealed: string; bucket: string }>("accountSecrets", FILE_STORAGE_ID)
+      assert.equal(record?.bucket, "files-k2x9q")
+      assert.ok(!record?.sealed.includes("tsec_very_secret"), "the secret key isn't kept readable")
+      assert.deepEqual((await bucketConfig(setUp(db, bucket)))?.config, BUCKET)
+      assert.deepEqual(await fileStorageView(setUp(db, bucket)), { where: "bucket", source: "railway", bucket: "files-k2x9q", problem: null })
+      assert.equal(await setUpFileStorage(setUp(db, bucket)), "ready", "and the next time, it's there")
+      assert.equal(world.made.length, 1)
+    } finally {
+      globalThis.fetch = realFetch
+    }
+  })
+
+  await test("a bucket named files that's already there is used rather than another made", async () => {
+    const db = createMemoryDb()
+    const world: RailwayWorld = { buckets: [{ id: "bkt-mine", name: "files" }], made: [], credentials: credentialsFor(BUCKET) }
+    try {
+      await connect(db, world)
+      assert.equal(await setUpFileStorage(setUp(db, fakeBucket())), "made")
+      assert.equal(world.made.length, 0)
+    } finally {
+      globalThis.fetch = realFetch
+    }
+  })
+
+  await test("a circle restored into another project doesn't use the old project's bucket", async () => {
+    const db = createMemoryDb()
+    try {
+      await connect(db, { buckets: [], made: [], credentials: credentialsFor(BUCKET) })
+      assert.equal(await setUpFileStorage(setUp(db, fakeBucket())), "made")
+    } finally {
+      globalThis.fetch = realFetch
+    }
+    const elsewhere = { ...ENV, RAILWAY_PROJECT_ID: "proj-2" }
+    assert.equal(await bucketConfig(setUp(db, fakeBucket(), elsewhere)), null)
+    assert.equal((await fileStorageView(setUp(db, fakeBucket(), elsewhere))).where, "database")
+  })
+
+  await test("keys Railway hasn't given out yet, and Railway refusing, say what to do, and it waits before trying again", async () => {
+    const db = createMemoryDb()
+    const world: RailwayWorld = { buckets: [], made: [], credentials: () => [] }
+    const start = Date.now()
+    hush()
+    try {
+      await connect(db, world)
+      assert.equal(await setUpFileStorage(setUp(db, fakeBucket(), ENV, start)), "failed")
+      assert.match((await fileStorageView(setUp(db, fakeBucket()))).problem ?? "", /press Deploy there/)
+      assert.equal(await setUpFileStorage(setUp(db, fakeBucket(), ENV, start + 60_000)), "waiting")
+      world.refuse = "bucketS3Credentials"
+      assert.equal(await setUpFileStorage(setUp(db, fakeBucket(), ENV, start + 60_000), { force: true }), "failed", "the owner's button tries now")
+      assert.match((await fileStorageView(setUp(db, fakeBucket()))).problem ?? "", /Create → Bucket and name it “files”/)
+      world.refuse = undefined
+      world.credentials = credentialsFor(BUCKET)
+      assert.equal(await setUpFileStorage(setUp(db, fakeBucket(), ENV, start + 60_000 + RETRY_MS + 1)), "made", "and by itself once it's waited")
+      assert.equal((await fileStorageView(setUp(db, fakeBucket()))).problem, null)
+    } finally {
+      globalThis.fetch = realFetch
+      speak()
+    }
+  })
+
+  await test("a bucket that gives back something else isn't used", async () => {
+    const db = createMemoryDb()
+    const bucket = fakeBucket()
+    const lying: S3Send = async (address, options) => {
+      const reply = await bucket.send(address, options)
+      return (options.method ?? "GET") === "GET" && reply.ok ? answer(200, "something else") : reply
+    }
+    try {
+      await connect(db, { buckets: [], made: [], credentials: credentialsFor(BUCKET) })
+      assert.equal(await setUpFileStorage({ ...setUp(db, bucket), s3: { send: lying, retryDelayMs: 1 } }), "failed")
+      assert.match((await fileStorageView(setUp(db, bucket))).problem ?? "", /gave back something different/)
+      assert.equal(await bucketConfig(setUp(db, bucket)), null)
+    } finally {
+      globalThis.fetch = realFetch
+    }
+  })
+
+  /* ---------- backups ---------- */
+
+  await test("backups copy each new file once, locked, and give one back when the bucket loses it", async () => {
+    const storage = fakeBucket({ ...BUCKET, bucket: "backups-1" })
+    const client = storage.client()
+    const files = new Map([
+      ["img_one", Buffer.from("a picture")],
+      ["file_two", Buffer.alloc(9000, 7)],
+    ])
+    const source: BackupFileSource = { list: async () => [...files].map(([id, bytes]) => ({ id, size: bytes.length })), read: async (id) => files.get(id) ?? null }
+    const input = { name: "tuesday", passphrase: "correct horse battery staple", keep: 14, source, gone: {}, now: new Date("2026-12-01T00:00:00Z"), deadline: Date.now() + 60_000, encrypt: { logN: 10, chunkLog2: 12 } }
+    const first = await backUpFiles(client, input)
+    assert.equal(first.copied, 2)
+    assert.ok(!storage.objects.get(fileBackupKey("tuesday", "img_one"))?.includes(Buffer.from("a picture")), "the copy is locked")
+    assert.equal((await backUpFiles(client, input)).copied, 0, "nothing twice")
+    assert.deepEqual(await recoverFile(client, "tuesday", input.passphrase, "file_two", 9000), files.get("file_two"))
+    hush()
+    const wrong = await recoverFile(client, "tuesday", "the wrong passphrase", "img_one", 9).finally(speak)
+    assert.equal(wrong, null)
+    assert.equal(await recoverFile(client, "tuesday", input.passphrase, "img_unknown", 9), null)
+
+    files.delete("img_one")
+    const later = await backUpFiles(client, { ...input, now: new Date("2026-12-05T00:00:00Z") })
+    assert.deepEqual(Object.keys(later.gone), [fileBackupKey("tuesday", "img_one")], "a deleted file's copy is kept a while")
+    const much = await backUpFiles(client, { ...input, gone: later.gone, now: new Date("2026-12-20T00:00:00Z") })
+    assert.equal(much.removed, 1, "and removed after the days backups are kept")
+    assert.equal(storage.objects.has(fileBackupKey("tuesday", "img_one")), false)
+
+    files.set("img_three", Buffer.from("x"))
+    assert.equal((await backUpFiles(client, { ...input, deadline: 0 })).left, 1, "past the time it has, the rest wait for the next night")
+  })
+
+  /* ---------- books ---------- */
+
+  await test("a book is a PDF or an EPUB by its first bytes, whatever its name", () => {
+    assert.equal(bookFormatOf(PDF), "pdf")
+    assert.equal(bookFormatOf(ZIP), "epub")
+    assert.equal(bookFormatOf(Buffer.from("<html>")), null)
+    assert.equal(bookFormatOf(new Uint8Array()), null)
+    assert.equal(titleFromFileName("the-hobbit_v2.pdf"), "the hobbit v2")
+    assert.equal(titleFromFileName(".pdf"), "Untitled")
+  })
+
+  await test("an EPUB's text is cleaned again on the server, empty chapters dropped, the cover first", () => {
+    const book = cleanReaderBook(
+      {
+        title: "  The   Lighthouse ",
+        author: "Ada Wren",
+        chapters: [
+          { title: "One", html: `<p onclick="x()">Night <script>alert(1)</script><img src="x" onerror="y()"></p><iframe src="https://example.com"></iframe>` },
+          { title: "", html: "<div>   </div>" },
+          { title: "", html: "<p>Morning came, slowly.</p>" },
+        ],
+      },
+      "fallback",
+    )
+    assert.equal(book.title, "The Lighthouse")
+    assert.equal(book.chapters[0].id, READER_COVER_ID)
+    assert.deepEqual(book.chapters.slice(1).map((chapter) => [chapter.id, chapter.title, chapter.wordCount]), [["c1", "One", 1], ["c2", "Chapter 2", 3]])
+    assert.doesNotMatch(book.chapters[1].html, /script|onclick|onerror|iframe|alert/)
+    assert.throws(() => cleanReaderBook({ chapters: [{ html: "<p> </p>" }] }, "x"), /couldn’t find any text/)
+    assert.throws(() => cleanReaderBook(null, "x"), /didn’t arrive/)
+  })
+
+  await test("books are kept for the one who added them, and nobody else can list, open or remove them", async () => {
+    const db = createMemoryDb()
+    const mine = { db, userId: "usr_a", hasBucket: true }
+    const theirs = { db, userId: "usr_b" }
+    const epub = await addOwnBook(mine, { file: new Blob([ZIP, Buffer.alloc(100)]), fileName: "lighthouse.epub", text: { title: "The Lighthouse", author: "Ada Wren", chapters: [{ title: "One", html: "<p>It was night.</p>" }] } })
+    const pdf = await addOwnBook(mine, { file: new Blob([PDF]), fileName: "field-notes.pdf", title: "", author: "Sam" })
+    assert.deepEqual([epub.format, epub.title, epub.author, epub.words], ["epub", "The Lighthouse", "Ada Wren", 3])
+    assert.deepEqual([pdf.format, pdf.title, pdf.author, pdf.bytes], ["pdf", "field notes", "Sam", PDF.length])
+    assert.deepEqual((await listOwnBooks(mine)).map((book) => book.id).sort(), [epub.id, pdf.id].sort())
+    assert.deepEqual(await listOwnBooks(theirs), [])
+    assert.equal(await ownBookFile(theirs, pdf.id, "file"), null)
+    assert.equal(await ownBookFile(theirs, epub.id, "text"), null)
+    assert.equal(await deleteOwnBook(theirs, epub.id), false)
+
+    const text = await ownBookFile(mine, epub.id, "text")
+    assert.equal(JSON.parse(await text!.blob.text()).chapters[1].html, "<p>It was night.</p>")
+    assert.equal((await ownBookFile(mine, pdf.id, "file"))?.blob.type, "application/pdf")
+    assert.equal(await ownBookFile(mine, pdf.id, "text"), null, "a PDF has no text of its own")
+    const files = await db.find<{ id: string }>("media", { ownerId: "usr_a" })
+    assert.equal(files.length, 3, "the EPUB, its text and the PDF")
+    assert.ok(files.every((file) => file.id.startsWith("file_")), "not img_ ids, which /api/media/[id] gives anyone with the link")
+
+    assert.equal(await deleteOwnBook(mine, epub.id), true)
+    assert.equal((await db.find("media", { ownerId: "usr_a" })).length, 1, "its files go with it")
+  })
+
+  await test("only an EPUB or a PDF, within the size the circle takes", async () => {
+    const db = createMemoryDb()
+    const deps = { db, userId: "usr_a", hasBucket: false }
+    await assert.rejects(addOwnBook(deps, { file: new Blob(["<html>"]), fileName: "a.epub" }), /Choose an EPUB or a PDF/)
+    await assert.rejects(addOwnBook(deps, { file: new Blob([]), fileName: "a.pdf" }), /empty/)
+    await assert.rejects(addOwnBook(deps, { file: new Blob([PDF, Buffer.alloc(MAX_BOOK_BYTES.database)]), fileName: "a.pdf" }), /bigger than the 15 MB/)
+    await assert.rejects(addOwnBook(deps, { file: new Blob([ZIP]), fileName: "a.epub" }), /text didn’t arrive/, "an EPUB comes with its text")
+    assert.equal((await db.find("media", {})).length, 0, "nothing kept from any of those")
+  })
+
+  /* ---------- reading an EPUB, as the browser does ---------- */
+
+  const window = new Window()
+  Object.assign(globalThis, { DOMParser: window.DOMParser })
+  try {
+    await test("an EPUB's chapters come in reading order, named from its contents, with links inside the book taken off", async () => {
+      const book = await readEpub(await epubFile(), "fallback")
+      assert.equal(book.title, "The Lighthouse")
+      assert.equal(book.author, "Ada Wren, Sam Holt")
+      assert.deepEqual(book.chapters.map((chapter) => chapter.title), ["Chapter One: Night", "Chapter Two"], "the contents page and a chapter with only a picture are left out")
+      assert.match(book.chapters[0].html, /It was <em>night<\/em>/)
+      assert.doesNotMatch(book.chapters[0].html, /two%20words|href="two/, "a link to another chapter leads nowhere here")
+      assert.match(book.chapters[0].html, /href="https:\/\/example.com\/"/)
+      const cleaned = cleanReaderBook(book, "fallback")
+      assert.doesNotMatch(cleaned.chapters.map((chapter) => chapter.html).join(""), /script|onclick|<img/)
+    })
+
+    await test("an EPUB 2 book's names come from its NCX, and a chapter's own heading names one the contents don't", async () => {
+      const book = await readEpub(await epubFile({ nav: false, ncx: true }), "fallback")
+      assert.deepEqual(book.chapters.map((chapter) => chapter.title), ["From the NCX", "Second heading"])
+    })
+
+    await test("a book locked with DRM says so; fonts tied to their book don't count", async () => {
+      await assert.rejects(readEpub(await epubFile({ lockChapters: true }), "x"), /DRM/)
+      assert.equal((await readEpub(await epubFile({ fontsOnly: true }), "x")).chapters.length, 2)
+      await assert.rejects(readEpub(new Blob([PDF]), "x"), /couldn’t be opened/)
+      const empty = new JSZip()
+      empty.file("hello.txt", "hi")
+      await assert.rejects(readEpub(new Blob([await empty.generateAsync({ type: "arraybuffer" })]), "x"), /doesn’t look like an EPUB/)
+    })
+  } finally {
+    await window.happyDOM.close()
+  }
+
+  speak()
+  const failed = results.filter((result) => result.error)
+  for (const result of results) console.log(`${result.error ? "FAIL" : "pass"}  ${result.name}${result.error ? `\n      ${result.error}` : ""}`)
+  console.log(`\n${results.length - failed.length}/${results.length} passed`)
+  if (failed.length > 0) process.exit(1)
+}
+
+main().catch((error) => {
+  console.error(error)
+  process.exit(1)
+})

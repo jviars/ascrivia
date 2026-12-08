@@ -1,5 +1,5 @@
 /**
- * One Ascrivia circle as Railway Infrastructure as Code: the same three services the Railway template
+ * One Ascrivia circle as Railway Infrastructure as Code: the same three services and bucket the Railway template
  * makes for each circle (deploy/README.md explains the template), and the same as docker-compose.yml
  * on one computer. Use it to stand up a circle from this repository, for testing a change on Railway
  * before a release. From this folder, with Railway's CLI 5.42.1 or newer:
@@ -22,7 +22,7 @@
  * Only ascrivia is public. It forwards /auth/v1 to auth over the private network (server.ts), and
  * talks to db directly.
  */
-import { defineRailway, github, group, image, preserve, project, service, volume } from "railway/iac";
+import { bucket, defineRailway, github, group, image, preserve, project, service, volume } from "railway/iac";
 
 // The public repository this builds from; change it to deploy your own fork.
 const REPO = "jviars/ascrivia";
@@ -45,6 +45,10 @@ export default defineRailway(() => {
       POSTGRES_DB: "postgres",
     },
   });
+  // Images and books (lib/server/files.ts, docs/deploying.md#images-and-books). A bucket isn't a service, so
+  // it doesn't count toward a plan's limit on them. Without it the circle makes one once Railway is connected.
+  const files = bucket("files");
+
   // Railway resolves ${{service.VARIABLE}} inside any value, so connection strings can combine them.
   const dbHost = "${{db.RAILWAY_PRIVATE_DOMAIN}}";
   const dbPassword = "${{db.POSTGRES_PASSWORD}}";
@@ -93,6 +97,12 @@ export default defineRailway(() => {
       SUPABASE_AUTH_URL: "http://${{auth.RAILWAY_PRIVATE_DOMAIN}}:9999",
       // The same as healthcheckTimeout, as the template has to say it (its editor has no timeout field).
       RAILWAY_HEALTHCHECK_TIMEOUT_SEC: "600",
+      // The bucket above. Railway's buckets name themselves in the address's host (FILES_URL_STYLE's default).
+      FILES_BUCKET: "${{files.BUCKET}}",
+      FILES_ENDPOINT: "${{files.ENDPOINT}}",
+      FILES_ACCESS_KEY_ID: "${{files.ACCESS_KEY_ID}}",
+      FILES_SECRET_ACCESS_KEY: "${{files.SECRET_ACCESS_KEY}}",
+      FILES_REGION: "${{files.REGION}}",
       // Optional (.env.example): RESEND_API_KEY and EMAIL_FROM for email, ASCRIVIA_ADMIN_IDS.
     },
   });
@@ -128,6 +138,6 @@ export default defineRailway(() => {
   });
 
   return project("ascrivia", {
-    resources: [...group("Database and sign-in", [db, auth, dbData]), app],
+    resources: [...group("Database and sign-in", [db, auth, dbData]), app, files],
   });
 });

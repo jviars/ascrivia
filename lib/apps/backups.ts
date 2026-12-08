@@ -3,13 +3,14 @@
 //
 // No "server-only", so the tests and the browser can reach it.
 
-export type BackupPhase = "starting" | "working" | "checking" | "tidying"
+export type BackupPhase = "starting" | "working" | "checking" | "files" | "tidying"
 
 /** The words for each stage of a backup that is running. */
 export const PHASE_WORDS: Record<BackupPhase, string> = {
   starting: "Getting ready…",
   working: "Making the backup and sending it…",
   checking: "Checking it arrived…",
+  files: "Copying new images and books…",
   tidying: "Removing the oldest ones…",
 }
 

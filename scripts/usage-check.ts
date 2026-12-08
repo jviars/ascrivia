@@ -894,6 +894,9 @@ async function main() {
       databaseBytes: 40_000_000,
       recordsBytes: 30_000_000,
       images: { images: 3, bytes: 3_800, tableBytes: 16_384 },
+      books: { books: 1, bytes: 2_000_000 },
+      // The book's file is in the circle's bucket; its text and the images are in the database.
+      bucketBytes: 1_500_000,
       roomBytes: 2_000_000,
       collections: [],
     },
@@ -905,6 +908,7 @@ async function main() {
       { ownerId: "usr_owner", images: 2, bytes: 3_500 },
       { ownerId: "usr_member", images: 1, bytes: 300 },
     ],
+    books: [{ ownerId: "usr_owner", books: 1, bytes: 2_000_000 }],
   }
 
   const seedWork = async (db: CloudDb) => {
@@ -918,8 +922,20 @@ async function main() {
 
   await test("the storage report breaks the database into parts that add up to it", () => {
     const parts = report.storageReport(measured)
-    assert.deepEqual(parts, { databaseBytes: 40_000_000, writingBytes: 10_000_000, imageBytes: 3_800, images: 3, roomBytes: 2_000_000, otherBytes: 40_000_000 - 10_000_000 - 3_800 - 2_000_000 })
-    assert.equal(parts.writingBytes + parts.imageBytes + (parts.roomBytes ?? 0) + parts.otherBytes, parts.databaseBytes)
+    const inDatabase = 3_800 + 2_000_000 - 1_500_000
+    assert.deepEqual(parts, {
+      databaseBytes: 40_000_000,
+      writingBytes: 10_000_000,
+      imageBytes: 3_800,
+      images: 3,
+      bookBytes: 2_000_000,
+      books: 1,
+      bucketBytes: 1_500_000,
+      files: null,
+      roomBytes: 2_000_000,
+      otherBytes: 40_000_000 - 10_000_000 - inDatabase - 2_000_000,
+    })
+    assert.equal(parts.writingBytes + parts.imageBytes + parts.bookBytes - parts.bucketBytes + (parts.roomBytes ?? 0) + parts.otherBytes, parts.databaseBytes, "what's in the bucket isn't in the database")
     // Where nothing keeps rooms, there are none; a sum that would go below zero stops at zero.
     assert.equal(report.storageReport({ ...measured, storage: { ...measured.storage, roomBytes: null } }).roomBytes, null)
     assert.equal(report.storageReport({ ...measured, storage: { ...measured.storage, databaseBytes: 100 } }).otherBytes, 0)
@@ -932,7 +948,19 @@ async function main() {
     assert.deepEqual(await report.projectTotals(db, "usr_owner"), { projects: 2, words: 1_500 + 100 }, "the project in the trash and the page in the binder's trash aren't counted")
     assert.deepEqual(await report.projectTotals(db, "usr_nobody"), { projects: 0, words: 0 })
     const share = await report.memberShare(db, { id: "usr_owner", displayName: "Mara", handle: "mara" }, measured)
-    assert.deepEqual(share, { userId: "usr_owner", displayName: "Mara", handle: "mara", projects: 2, words: 1_600, images: 2, imageBytes: 3_500, writingBytes: 9_000_000, totalBytes: 9_003_500 })
+    assert.deepEqual(share, {
+      userId: "usr_owner",
+      displayName: "Mara",
+      handle: "mara",
+      projects: 2,
+      words: 1_600,
+      images: 2,
+      imageBytes: 3_500,
+      books: 1,
+      bookBytes: 2_000_000,
+      writingBytes: 9_000_000,
+      totalBytes: 11_003_500,
+    })
     const nothing = await report.memberShare(db, { id: "usr_co", displayName: "Ines", handle: "ines" }, measured)
     assert.deepEqual([nothing.projects, nothing.words, nothing.images, nothing.totalBytes], [0, 0, 0, 0])
     assert.equal((await report.memberShare(db, { id: "usr_owner", displayName: "Mara", handle: "mara" }, null)).totalBytes, 0, "a database that can't be measured gives sizes of nothing, not an error")
@@ -1081,7 +1109,7 @@ async function main() {
     await test("the measurements and shares run against a real Postgres and agree with what was stored", async () => {
       const { openTestDatabase, testPrefix } = await import("./test-database")
       const { createPostgresDb } = await import("../lib/cloud/postgres-db")
-      const { imageUsageByOwner, storageUsage, writingUsageByOwner } = await import("../lib/server/usage-queries")
+      const { bookUsageByOwner, imageUsageByOwner, storageUsage, writingUsageByOwner } = await import("../lib/server/usage-queries")
       const sql = openTestDatabase()
       const prefix = testPrefix()
       const db = createPostgresDb(sql, { collectionPrefix: prefix })
@@ -1103,7 +1131,12 @@ async function main() {
             keyHex: KEY,
             env: { ASCRIVIA_PLATFORM: "compose" },
             adminIds: new Set(),
-            measure: async () => ({ storage: await storageUsage(sql, options), writing: await writingUsageByOwner(sql, options), images: await imageUsageByOwner(sql, options) }),
+            measure: async () => ({
+              storage: await storageUsage(sql, options),
+              writing: await writingUsageByOwner(sql, options),
+              images: await imageUsageByOwner(sql, options),
+              books: await bookUsageByOwner(sql, options),
+            }),
           },
           { userId: "usr_owner", role: "owner" },
           { now: NOW },

@@ -1,7 +1,9 @@
 // The same CloudDb the tests keep in memory, stored in the circle's Postgres: one row per record in
-// public.records (supabase/migrations/0001_records.sql), and each image's bytes in public.media_blobs
-// (0008_media_blobs.sql) beside its record. Server only: it reads and writes every writer's records,
-// so it must only ever run after the server has checked who is asking.
+// public.records (supabase/migrations/0001_records.sql), and each file's bytes (images, and the books
+// writers upload) in public.media_blobs (0008_media_blobs.sql) beside its record, or in the circle's
+// bucket when it has one (lib/server/files.ts, 0010_files_in_buckets.sql), with only the row's size and
+// owner kept here. Server only: it reads and writes every writer's records, so it must only ever run
+// after the server has checked who is asking.
 //
 // It answers as createMemoryDb in lib/cloud/local-db.ts does (scripts/postgres-db-check.ts compares
 // the two), with the database doing the work: commits and revision checks run in one statement each
@@ -36,10 +38,26 @@ type Fragment = postgres.Fragment
 // Rows written in one statement; a longer putMany takes several, in one transaction.
 const WRITE_BATCH = 500
 
+/** Somewhere outside the database to keep files' bytes: the circle's bucket (lib/server/files.ts). */
+export interface BlobStore {
+  put(key: string, bytes: Buffer, mime: string): Promise<void>
+  // Null when the bucket doesn't have it.
+  get(key: string, maxBytes: number): Promise<Buffer | null>
+  delete(key: string): Promise<void>
+}
+
+/** Where a file's bytes are kept in a bucket, by the id its row has in media_blobs. */
+export const blobKey = (storedId: string) => `media/${storedId}`
+
 export interface PostgresCloudDbOptions {
   // Stored in front of every collection name and image id. Tests use one so they never touch real
   // records, and so clearAll can find theirs.
   collectionPrefix?: string
+  // The circle's bucket, or null while it has none: new files go there rather than into media_blobs.
+  files?: () => Promise<BlobStore | null>
+  // A file the bucket should have and doesn't (a circle restored from a backup into a new bucket): its
+  // bytes from the Backups app's copy (lib/server/backups/files.ts), or null.
+  recover?: (storedId: string, size: number) => Promise<Buffer | null>
 }
 
 export interface PostgresCloudDb extends CloudDb {
@@ -167,31 +185,51 @@ export function createPostgresDb(sql: Sql, options: PostgresCloudDbOptions = {})
   // write the same row twice).
   const lastOfEach = <T extends CloudRecord>(values: T[]): T[] => Array.from(new Map(values.map((value) => [value.id, value])).values())
 
-  // Images: the bytes go to media_blobs and the record, without them, to records, together.
+  // Files: the bytes go to the bucket when there is one (first, so a row never points at nothing) or
+  // into media_blobs, and the record, without them, to records, together with the row.
   const putMedia = async (media: MediaRecord) => {
     const bytes = Buffer.from(await media.blob.arrayBuffer())
     const mime = media.mime || media.blob.type || "application/octet-stream"
     const { blob: _blob, ...rest } = media
+    const bucket = (await options.files?.()) ?? null
+    if (bucket) await bucket.put(blobKey(blobId(media.id)), bytes, mime)
+    const kept = bucket ? null : bytes
     await sql.begin(async (tx) => {
       await tx`
         insert into public.media_blobs (id, owner_id, mime, bytes, size)
-        values (${blobId(media.id)}, ${media.ownerId ?? null}, ${mime}, ${bytes}, ${bytes.length})
+        values (${blobId(media.id)}, ${media.ownerId ?? null}, ${mime}, ${kept}, ${bytes.length})
         on conflict (id) do update set owner_id = excluded.owner_id, mime = excluded.mime, bytes = excluded.bytes, size = excluded.size
       `
       await upsertRows(tx, "media", [rest])
     })
   }
 
+  // The bytes of a file whose row says they're in the bucket: from there, or, when the bucket doesn't have
+  // them, from a backup, kept again where new files go.
+  const bucketBytes = async (storedId: string, size: number, mime: string): Promise<Buffer | null> => {
+    const bucket = (await options.files?.()) ?? null
+    const found = bucket ? await bucket.get(blobKey(storedId), size + 1) : null
+    if (found || !options.recover) return found
+    const recovered = await options.recover(storedId, size)
+    if (!recovered) return null
+    if (bucket) await bucket.put(blobKey(storedId), recovered, mime).catch(() => undefined)
+    else await sql`update public.media_blobs set bytes = ${recovered} where id = ${storedId} and bytes is null`
+    return recovered
+  }
+
   const getMedia = async (id: string): Promise<MediaRecord | null> => {
-    const [row] = await sql<{ data: Omit<MediaRecord, "blob">; mime: string | null; bytes: Buffer | null }[]>`
-      select r.data, b.mime, b.bytes
+    const [row] = await sql<{ data: Omit<MediaRecord, "blob">; mime: string | null; bytes: Buffer | null; size: number | null }[]>`
+      select r.data, b.mime, b.bytes, b.size
       from public.records as r
       left join public.media_blobs as b on b.id = ${blobId(id)}
       where r.collection = ${stored("media")} and r.id = ${id}
     `
-    // A record whose picture is gone reads as no image at all.
-    if (!row?.bytes) return null
-    return { ...row.data, blob: new Blob([new Uint8Array(row.bytes)], { type: row.mime ?? row.data.mime }) }
+    // A record whose file is gone reads as no file at all.
+    if (!row || row.size === null) return null
+    const mime = row.mime ?? row.data.mime
+    const bytes = row.bytes ?? (await bucketBytes(blobId(id), row.size, mime))
+    if (!bytes) return null
+    return { ...row.data, blob: new Blob([new Uint8Array(bytes)], { type: mime }) }
   }
 
   const readData = async <T>(rows: Promise<{ data: T }[]>) => (await rows).map((row) => row.data)
@@ -256,7 +294,7 @@ export function createPostgresDb(sql: Sql, options: PostgresCloudDbOptions = {})
     },
 
     async put<T extends CloudRecord>(collection: CloudCollection, value: T) {
-      if (collection === "media") await attempt("store that image", () => putMedia(value as unknown as MediaRecord))
+      if (collection === "media") await attempt("store that file", () => putMedia(value as unknown as MediaRecord))
       else await attempt(`save ${collection}`, () => upsertRows(sql, collection, [value]))
       changed.add(collection)
     },
@@ -264,7 +302,7 @@ export function createPostgresDb(sql: Sql, options: PostgresCloudDbOptions = {})
     async putMany<T extends CloudRecord>(collection: CloudCollection, values: T[]) {
       if (values.length === 0) return
       if (collection === "media") {
-        for (const value of values) await attempt("store that image", () => putMedia(value as unknown as MediaRecord))
+        for (const value of values) await attempt("store that file", () => putMedia(value as unknown as MediaRecord))
       } else {
         const rows = lastOfEach(values)
         await attempt(`save ${collection}`, () =>
@@ -312,12 +350,18 @@ export function createPostgresDb(sql: Sql, options: PostgresCloudDbOptions = {})
 
     async delete(collection: CloudCollection, id: string) {
       if (collection === "media") {
-        await attempt("delete that image", () =>
+        const gone = await attempt("delete that image", () =>
           sql.begin(async (tx) => {
-            await tx`delete from public.media_blobs where id = ${blobId(id)}`
+            const [row] = await tx<{ in_bucket: boolean }[]>`delete from public.media_blobs where id = ${blobId(id)} returning bytes is null as in_bucket`
             await tx`delete from public.records where collection = ${stored(collection)} and id = ${id}`
+            return row?.in_bucket === true
           }),
         )
+        // After the rows, so nothing points at a file that's gone. One that can't be removed just now stays in the bucket unused.
+        if (gone) {
+          const bucket = (await options.files?.().catch(() => null)) ?? null
+          await bucket?.delete(blobKey(blobId(id))).catch((error: unknown) => console.warn(`Couldn't remove ${id} from the bucket:`, error instanceof Error ? error.message : error))
+        }
       } else {
         await attempt(`delete from ${collection}`, () => sql`delete from public.records where collection = ${stored(collection)} and id = ${id}`)
       }

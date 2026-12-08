@@ -280,3 +280,46 @@ export async function volumeSizes(env: Env, access: RailwayAccess): Promise<Volu
     .filter((volume) => volume.sizeMB)
     .map((volume) => ({ serviceId: volume.serviceId, usedMb: volume.currentSizeMB ?? 0, sizeMb: volume.sizeMB ?? 0 }))
 }
+
+/* ---------- The circle's bucket, for its files (lib/server/files.ts). In Railway's public API. ------ */
+
+/** What the circle's bucket is named on Railway's canvas. */
+export const FILES_BUCKET_NAME = "files"
+
+export interface BucketCredentials {
+  endpoint: string
+  region: string
+  bucketName: string
+  accessKeyId: string
+  secretAccessKey: string
+  urlStyle: string
+}
+
+/** The project's bucket named `name`, made in the circle's environment if there isn't one. */
+export async function findOrCreateBucket(env: Env, access: RailwayAccess, name = FILES_BUCKET_NAME): Promise<{ id: string; created: boolean }> {
+  const { projectId, environmentId } = ids(env)
+  const { project } = await gql<{ project: { buckets: { edges: { node: { id: string; name: string } }[] } } }>(
+    access,
+    "query ($id: String!) { project(id: $id) { buckets { edges { node { id name } } } } }",
+    { id: projectId },
+  )
+  const found = project.buckets.edges.find((edge) => edge.node.name === name)
+  if (found) return { id: found.node.id, created: false }
+  const { bucketCreate } = await gql<{ bucketCreate: { id: string } }>(
+    access,
+    "mutation ($input: BucketCreateInput!) { bucketCreate(input: $input) { id } }",
+    { input: { projectId, environmentId, name } },
+  )
+  return { id: bucketCreate.id, created: true }
+}
+
+/** The S3 details of a bucket in the circle's environment, or null while Railway has none to give yet. */
+export async function bucketCredentials(env: Env, access: RailwayAccess, bucketId: string): Promise<BucketCredentials | null> {
+  const { projectId, environmentId } = ids(env)
+  const { bucketS3Credentials } = await gql<{ bucketS3Credentials: BucketCredentials[] }>(
+    access,
+    "query ($bucketId: String!, $environmentId: String!, $projectId: String!) { bucketS3Credentials(bucketId: $bucketId, environmentId: $environmentId, projectId: $projectId) { endpoint region bucketName accessKeyId secretAccessKey urlStyle } }",
+    { bucketId, environmentId, projectId },
+  )
+  return bucketS3Credentials.find((entry) => entry.endpoint && entry.bucketName && entry.accessKeyId && entry.secretAccessKey) ?? null
+}

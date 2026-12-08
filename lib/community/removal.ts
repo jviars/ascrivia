@@ -141,8 +141,9 @@ export async function deleteAccountData(kernel: ForumKernel, userId: string, opt
     await kernel.patchThread(threadId, async (thread) => ({ ...thread, commentCount: await db.count("threadComments", { threadId, state: "visible" }) }))
   }
 
-  // Their images, bytes and all.
+  // Their images and the books they uploaded to read, bytes and all.
   for (const media of await db.find<CloudRecord>("media", { ownerId: userId })) await db.delete("media", media.id)
+  for (const book of await db.find<CloudRecord>("ownBooks", { ownerId: userId })) await db.delete("ownBooks", book.id)
 
   await db.delete("users", userId)
   return { projectIds: projects.map((record) => record.id) }

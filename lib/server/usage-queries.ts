@@ -1,6 +1,7 @@
 // How much room the circle's writing takes, measured in its own Postgres, for the Usage screen
-// (Settings → Usage): the whole database, each kind of record, images, writing rooms, and each
-// writer's share. Read-only, and only sizes and counts: nothing here reads anyone's words.
+// (Settings → Usage): the whole database, each kind of record, images, the books writers upload to read,
+// writing rooms, and each writer's share. Images' and books' sizes come from their rows in media_blobs,
+// wherever their bytes are: the database, or the circle's bucket (lib/server/files.ts). Read-only, and only sizes and counts: nothing here reads anyone's words.
 //
 // Sizes are what Postgres keeps on disk for each value, compressed where it compressed it, so they add
 // up to a little less than the database itself, which also holds indexes, sign-ins and its own
@@ -35,6 +36,17 @@ export interface OwnerImageUsage extends ImageUsage {
   ownerId: string | null
 }
 
+export interface BookUsage {
+  // Books uploaded to read: an EPUB or a PDF each.
+  books: number
+  // Their files, with the text the reader opens.
+  bytes: number
+}
+
+export interface OwnerBookUsage extends BookUsage {
+  ownerId: string | null
+}
+
 export interface WritingUsage {
   ownerId: string
   // How many projects they have, the trash included.
@@ -62,6 +74,9 @@ export interface StorageUsage {
   recordsBytes: number
   // Images: how many, the pictures' own bytes, and what their table takes on disk.
   images: ImageUsage & { tableBytes: number }
+  books: BookUsage
+  // Images' and books' bytes kept in the circle's bucket rather than the database.
+  bucketBytes: number
   // What writing rooms keep between sessions, or null on a server that doesn't keep them in Postgres.
   roomBytes: number | null
   // Each kind of record, largest first.
@@ -95,12 +110,17 @@ export async function collectionUsage(sql: Sql, options?: UsageOptions): Promise
   return rows.map((row) => ({ collection: row.collection, records: row.records, bytes: row.bytes }))
 }
 
+// Rows that are pictures; the rest are books' files (lib/server/own-books.ts).
+const IMAGES_SQL = "mime like 'image/%'"
+// Each book is one EPUB or PDF, and the text the reader opens beside an EPUB.
+const BOOK_FILES_SQL = "mime in ('application/epub+zip', 'application/pdf')"
+
 /** Every image in the circle: how many, and their bytes. */
 export async function imageUsage(sql: Sql, options?: UsageOptions): Promise<ImageUsage> {
   const [row] = await sql<ImageUsage[]>`
     select count(*)::integer as images, coalesce(sum(size), 0)::float8 as bytes
     from public.media_blobs
-    where starts_with(id, ${prefixOf(options)})
+    where starts_with(id, ${prefixOf(options)}) and ${sql.unsafe(IMAGES_SQL)}
   `
   return { images: row.images, bytes: row.bytes }
 }
@@ -110,7 +130,7 @@ export async function imageUsageByOwner(sql: Sql, options?: UsageOptions): Promi
   const rows = await sql<{ owner_id: string | null; images: number; bytes: number }[]>`
     select owner_id, count(*)::integer as images, sum(size)::float8 as bytes
     from public.media_blobs
-    where starts_with(id, ${prefixOf(options)})
+    where starts_with(id, ${prefixOf(options)}) and ${sql.unsafe(IMAGES_SQL)}
     group by owner_id
     order by bytes desc, owner_id
   `
@@ -122,9 +142,31 @@ export async function imageUsageOf(sql: Sql, ownerId: string, options?: UsageOpt
   const [row] = await sql<ImageUsage[]>`
     select count(*)::integer as images, coalesce(sum(size), 0)::float8 as bytes
     from public.media_blobs
-    where owner_id = ${ownerId} and starts_with(id, ${prefixOf(options)})
+    where owner_id = ${ownerId} and starts_with(id, ${prefixOf(options)}) and ${sql.unsafe(IMAGES_SQL)}
   `
   return { images: row.images, bytes: row.bytes }
+}
+
+/** Every book writers uploaded to read: how many, and their files' bytes. */
+export async function bookUsage(sql: Sql, options?: UsageOptions): Promise<BookUsage> {
+  const [row] = await sql<BookUsage[]>`
+    select (count(*) filter (where ${sql.unsafe(BOOK_FILES_SQL)}))::integer as books, coalesce(sum(size), 0)::float8 as bytes
+    from public.media_blobs
+    where starts_with(id, ${prefixOf(options)}) and not ${sql.unsafe(IMAGES_SQL)}
+  `
+  return { books: row.books, bytes: row.bytes }
+}
+
+/** Books by who uploaded them, most bytes first. */
+export async function bookUsageByOwner(sql: Sql, options?: UsageOptions): Promise<OwnerBookUsage[]> {
+  const rows = await sql<{ owner_id: string | null; books: number; bytes: number }[]>`
+    select owner_id, (count(*) filter (where ${sql.unsafe(BOOK_FILES_SQL)}))::integer as books, sum(size)::float8 as bytes
+    from public.media_blobs
+    where starts_with(id, ${prefixOf(options)}) and not ${sql.unsafe(IMAGES_SQL)}
+    group by owner_id
+    order by bytes desc, owner_id
+  `
+  return rows.map((row) => ({ ownerId: row.owner_id, books: row.books, bytes: row.bytes }))
 }
 
 // The writing collections, and where each one says whose it is: projects, books and series name their
@@ -200,7 +242,7 @@ export async function writingRoomBytes(sql: Sql): Promise<number | null> {
 
 /** Everything the Usage screen's storage section shows about the circle as a whole, in one go. */
 export async function storageUsage(sql: Sql, options?: UsageOptions): Promise<StorageUsage> {
-  const [database, tables, images, roomBytes, collections] = await Promise.all([
+  const [database, tables, images, books, bucket, roomBytes, collections] = await Promise.all([
     databaseBytes(sql),
     sql<{ records: number; images: number }[]>`
       select
@@ -208,6 +250,8 @@ export async function storageUsage(sql: Sql, options?: UsageOptions): Promise<St
         coalesce(pg_total_relation_size(to_regclass('public.media_blobs')), 0)::float8 as images
     `,
     imageUsage(sql, options),
+    bookUsage(sql, options),
+    sql<{ bytes: number }[]>`select coalesce(sum(size), 0)::float8 as bytes from public.media_blobs where bytes is null and starts_with(id, ${prefixOf(options)})`,
     writingRoomBytes(sql),
     collectionUsage(sql, options),
   ])
@@ -215,6 +259,8 @@ export async function storageUsage(sql: Sql, options?: UsageOptions): Promise<St
     databaseBytes: database,
     recordsBytes: tables[0].records,
     images: { ...images, tableBytes: tables[0].images },
+    books,
+    bucketBytes: bucket[0].bytes,
     roomBytes,
     collections,
   }

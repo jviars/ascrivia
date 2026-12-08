@@ -5,13 +5,14 @@ import { usePathname } from "next/navigation"
 import { cn } from "@/lib/utils"
 
 // The Library's shelves: manuscripts shared with you for notes, the books writers in the circle have
-// published, and the classics anyone can read.
+// published, the classics anyone can read, and the EPUBs and PDFs the reader added for themselves.
 export function LibraryTabs({ sharedCount }: { sharedCount?: number }) {
   const pathname = usePathname() ?? ""
   const tabs = [
     { href: "/shared", label: "Shared with you", short: "Shared", count: sharedCount },
     { href: "/library", label: "Published books", short: "Published" },
     { href: "/library/classics", label: "Classics", short: "Classics" },
+    { href: "/library/yours", label: "Your books", short: "Yours" },
   ]
   return (
     <nav aria-label="Library shelves" className="mb-7 flex gap-0.5 overflow-x-auto overflow-y-hidden border-b border-border [scrollbar-width:none] sm:gap-1 [&::-webkit-scrollbar]:hidden">

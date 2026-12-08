@@ -4,6 +4,16 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-12-07
+
+### Added
+- Library → Your books: add an EPUB or a PDF of your own and read it in the circle, on any device you sign in on. EPUBs open in the e-reader, PDFs page by page, and only you can see them.
+- On Railway, images and books are kept in a bucket of the circle's own, made by itself once Railway is connected (or by the template), so they don't fill the database's disk.
+- The Backups app copies the bucket's files too, and a restored circle gets them back from the backup as they're opened.
+
+### Changed
+- Settings → Usage → Storage shows books, says where images and books are kept, and has a button to make the bucket now.
+
 ## [0.1.1] - 2026-12-07
 
 ### Changed

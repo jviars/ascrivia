@@ -6,6 +6,7 @@
 
 import { accountDeps, notReady } from "@/lib/server/access-routes"
 import { siteRoleOf } from "@/lib/server/account-changes"
+import { tendFileStorage } from "@/lib/server/file-storage"
 import { forgetHosting } from "@/lib/server/hosting"
 import { exchangeCode, RailwayError } from "@/lib/server/railway"
 import { noteRailwayError, railwayClient, saveRailwayAccess } from "@/lib/server/railway-access"
@@ -41,6 +42,8 @@ export async function GET(request: Request) {
     const access = await exchangeCode(client, code, verifier)
     await saveRailwayAccess(deps, state.user, access)
     forgetHosting()
+    // Connecting is what lets the circle make its bucket: start now rather than at the next housekeeping.
+    void tendFileStorage({ force: true }).catch(() => undefined)
     return done("connected")
   } catch (error) {
     if (!(error instanceof RailwayError)) console.error("Connecting Railway failed:", error)

@@ -5,23 +5,85 @@
 // database is and what's in it, how much memory the app holds, how full Railway's disk is when Railway has
 // said, and each writer's share. The owner and co-owners also see everyone's.
 
+import { useState } from "react"
 import { Panel } from "@/components/community/community-shell"
 import { count, formatBytes, gigabytes, plural } from "@/components/usage/format"
 import { Bar, Figure } from "@/components/usage/usage-bits"
+import { Button } from "@/components/ui/button"
+import { makeFileBucket } from "@/lib/auth/circle-settings"
 import { diskName } from "@/lib/hosting"
+import { notifyFailure } from "@/lib/notify"
 import type { MemberShare, UsageReport } from "@/lib/usage"
 import { cn } from "@/lib/utils"
 
 const fullness = (fraction: number) => (fraction >= 0.95 ? "urgent" : fraction >= 0.85 ? "warning" : "calm")
 
+/** Where images and books are kept: the circle's bucket, or the database until there is one, with the owner's button. */
+function FilesNote({ report, onChanged }: { report: UsageReport; onChanged: () => void }) {
+  const [busy, setBusy] = useState(false)
+  const storage = report.storage
+  const files = storage?.files
+  if (!storage || !files) return null
+  const owner = report.role === "owner"
+  const stillToMove = storage.imageBytes + storage.bookBytes - storage.bucketBytes
+  const make = async () => {
+    setBusy(true)
+    try {
+      await makeFileBucket()
+      onChanged()
+    } catch (error) {
+      notifyFailure(error)
+    } finally {
+      setBusy(false)
+    }
+  }
+  if (files.where === "bucket") {
+    return (
+      <p className="border-t border-border/70 pt-4 text-sm">
+        Images and books are kept in {files.source === "railway" ? "the circle’s bucket on Railway" : "the bucket the server is set up with"}
+        {files.bucket ? <> (“{files.bucket}”)</> : null}: <b className="tabular-nums">{formatBytes(storage.bucketBytes)}</b>, not counted in the database above.
+        {stillToMove > 0 ? ` ${formatBytes(stillToMove)} more moves there from the database, a little every five minutes.` : ""}
+      </p>
+    )
+  }
+  const connected = report.railway?.state === "connected"
+  return (
+    <div className="space-y-2 border-t border-border/70 pt-4 text-sm">
+      <p>
+        Images and books are kept in the database for now.
+        {report.platform === "railway"
+          ? connected
+            ? " Ascrivia is making the circle a bucket for them on Railway: it costs a tenth of what the database’s disk does, and keeps that disk from filling up."
+            : owner
+              ? " Connect Railway above and Ascrivia makes the circle a bucket for them: it costs a tenth of what the database’s disk does, and keeps that disk from filling up."
+              : ""
+          : owner
+            ? " To keep them in S3-compatible storage instead, set the FILES_ variables on the server (the deploying guide says how)."
+            : ""}
+      </p>
+      {owner && files.problem ? (
+        <p role="status" className="text-warning-text">
+          {files.problem}
+        </p>
+      ) : null}
+      {owner && report.platform === "railway" && connected ? (
+        <Button variant="outline" size="sm" className="min-h-11" disabled={busy} onClick={() => void make()}>
+          {busy ? "Making the bucket…" : files.problem ? "Try again" : "Make it now"}
+        </Button>
+      ) : null}
+    </div>
+  )
+}
+
 /** How much room the circle takes: Railway's disk when it's said, and what the database holds. */
-export function StoragePanel({ report }: { report: UsageReport }) {
+export function StoragePanel({ report, onChanged }: { report: UsageReport; onChanged: () => void }) {
   const { storage, hosting } = report
   const disks = hosting?.disks ?? []
   const parts = storage
     ? [
         { key: "writing", label: "Your writing", detail: "Every project with its pages and history, and the books on the circle’s shelf.", bytes: storage.writingBytes },
         { key: "images", label: "Images", detail: plural(storage.images, "picture"), bytes: storage.imageBytes },
+        ...(storage.books > 0 ? [{ key: "books", label: "Books to read", detail: `${plural(storage.books, "book")} uploaded to the Library`, bytes: storage.bookBytes }] : []),
         ...(storage.roomBytes !== null ? [{ key: "rooms", label: "Writing rooms", detail: "What the rooms keep between sessions.", bytes: storage.roomBytes }] : []),
         { key: "other", label: "Everything else", detail: "Sign-ins, the circle’s board and settings, and the database’s own upkeep.", bytes: storage.otherBytes },
       ]
@@ -77,6 +139,8 @@ export function StoragePanel({ report }: { report: UsageReport }) {
         <p className="text-sm text-muted-foreground">Couldn’t measure the database just now. Check again in a moment.</p>
       )}
 
+      <FilesNote report={report} onChanged={onChanged} />
+
       <p className="border-t border-border/70 pt-4 text-sm">
         The app is using about <b className="tabular-nums">{formatBytes(report.app.memoryBytes)}</b> of memory right now.
       </p>
@@ -93,7 +157,7 @@ function ShareFigures({ share, circleBytes }: { share: MemberShare; circleBytes:
         <Figure label="Projects" value={count(share.projects)} />
         <Figure label="Words" value={count(share.words)} />
         <Figure label="Images" value={count(share.images)} hint={share.images > 0 ? formatBytes(share.imageBytes) : undefined} />
-        <Figure label="Stored" value={formatBytes(share.totalBytes)} hint="Writing and images" />
+        <Figure label="Stored" value={formatBytes(share.totalBytes)} hint={share.books > 0 ? `Writing, images and ${plural(share.books, "book")}` : "Writing and images"} />
       </div>
       {share.totalBytes > 0 && circleBytes > 0 ? (
         <p className="text-sm text-muted-foreground">
@@ -106,7 +170,7 @@ function ShareFigures({ share, circleBytes }: { share: MemberShare; circleBytes:
 
 /** Your own share of the room, for every writer. */
 export function SharePanel({ report }: { report: UsageReport }) {
-  const circleBytes = report.storage ? report.storage.writingBytes + report.storage.imageBytes : 0
+  const circleBytes = report.storage ? report.storage.writingBytes + report.storage.imageBytes + report.storage.bookBytes : 0
   return (
     <Panel className="space-y-4">
       <div>
@@ -122,7 +186,7 @@ export function SharePanel({ report }: { report: UsageReport }) {
 export function MembersPanel({ report }: { report: UsageReport }) {
   const members = report.members
   if (!members) return null
-  const circleBytes = report.storage ? report.storage.writingBytes + report.storage.imageBytes : members.reduce((sum, member) => sum + member.totalBytes, 0)
+  const circleBytes = report.storage ? report.storage.writingBytes + report.storage.imageBytes + report.storage.bookBytes : members.reduce((sum, member) => sum + member.totalBytes, 0)
   const most = Math.max(1, ...members.map((member) => member.totalBytes))
   return (
     <Panel className="space-y-3">
@@ -140,6 +204,7 @@ export function MembersPanel({ report }: { report: UsageReport }) {
               </span>
               <span className="block text-xs text-muted-foreground">
                 {plural(member.projects, "project")} · {plural(member.words, "word")} · {plural(member.images, "image")}
+                {member.books > 0 ? ` · ${plural(member.books, "book")}` : ""}
               </span>
             </span>
             <span className="text-sm tabular-nums">{formatBytes(member.totalBytes)}</span>

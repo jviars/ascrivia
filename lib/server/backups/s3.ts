@@ -3,7 +3,8 @@
 // delete one and list a folder. Requests are signed with AWS Signature Version 4, written out here in
 // about sixty lines rather than pulling in a whole SDK, and checked against Amazon's published examples
 // (scripts/backups-check.ts). The bucket is in the path (https://endpoint/bucket/key), which every one of
-// those services accepts.
+// those services accepts, or in the address (https://bucket.endpoint/key) for storage that wants it that
+// way, like Railway's buckets, where the circle keeps its files (lib/server/files.ts).
 //
 // Every request goes out through lib/server/outbound.ts, because the storage address is one the owner typed:
 // https only, a public address, no redirects, and a time limit. Everything that goes wrong comes back as an
@@ -21,6 +22,8 @@ export interface S3Config {
   bucket: string
   accessKeyId: string
   secretAccessKey: string
+  // Where the bucket's name goes: in the path (the default) or in the address, as Railway's buckets want.
+  urlStyle?: "path" | "virtual"
 }
 
 /** How a request is sent: lib/server/outbound.ts, unless a check gives its own. */
@@ -179,12 +182,14 @@ export class S3Client {
 
   private urlFor(key: string, query: Record<string, string> = {}): URL {
     const prefix = this.base.pathname.replace(/\/+$/, "")
-    const path = [prefix, encode(this.config.bucket), ...(key === "" ? [] : key.split("/").map(encode))].join("/")
+    const virtual = this.config.urlStyle === "virtual"
+    const path = [prefix, ...(virtual ? [] : [encode(this.config.bucket)]), ...(key === "" ? [] : key.split("/").map(encode))].join("/") || "/"
     // "?uploads" with nothing after it, the way S3's own tools write it; signing reads it as uploads=.
     const search = Object.entries(query)
       .map(([name, value]) => (value === "" ? encode(name) : `${encode(name)}=${encode(value)}`))
       .join("&")
-    return new URL(`${this.base.origin}${path}${search ? `?${search}` : ""}`)
+    const origin = virtual ? `${this.base.protocol}//${this.config.bucket}.${this.base.host}` : this.base.origin
+    return new URL(`${origin}${path}${search ? `?${search}` : ""}`)
   }
 
   /** One signed request. Resolves with the answer whatever its status; throws an AppProblem when the storage can't be reached. */
@@ -235,6 +240,14 @@ export class S3Client {
   /** Reads a small file (the test file); not for backups. */
   async getObject(key: string, maxBytes = 64 * 1024): Promise<Buffer> {
     return (await this.ok(await this.call("GET", key, { maxBytes }), "read files")).body
+  }
+
+  /** Reads a whole file, or null when the storage doesn't have it. */
+  async getObjectIfThere(key: string, maxBytes: number): Promise<Buffer | null> {
+    const response = await this.call("GET", key, { maxBytes, timeoutMs: PART_TIMEOUT_MS })
+    // A missing bucket is a 404 too, and isn't the same as a missing file.
+    if (response.status === 404 && storageError(response.text()).code !== "NoSuchBucket") return null
+    return (await this.ok(response, "read files")).body
   }
 
   async deleteObject(key: string): Promise<void> {

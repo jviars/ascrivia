@@ -715,7 +715,8 @@ export function createLocalCommunityApi(db: CloudDb, getActorId: () => string | 
       if (!mime || !IMAGE_TYPES.has(mime)) throw invalid("Use a JPEG, PNG, or WebP image.")
       if (blob.size > MAX_IMAGE_BYTES) throw invalid("That image is too large.")
       await kernel.assertPace("media", "ownerId", actorId, HOUR, PACE.imagesPerHour, "That's a lot of images in an hour. Try again a little later.")
-      if ((await db.count("media", { ownerId: actorId })) >= PACE.imagesInAll) {
+      // Images only: books uploaded to read keep their files here too, and count against their own limit.
+      if ((await db.count("media", { ownerId: actorId, mime: { in: [...IMAGE_TYPES] } })) >= PACE.imagesInAll) {
         throw new CommunityError("slow-down", "Your account has as many images as it can hold. Ask the circle's owner if you need more room.")
       }
       const media: MediaRecord = {

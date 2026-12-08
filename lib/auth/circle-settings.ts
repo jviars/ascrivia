@@ -5,7 +5,7 @@
 
 import type { AppId } from "../apps/registry"
 import type { AppInUse, AppsReply, AppState, MyAppState } from "../apps/views"
-import type { UsageReport } from "../usage"
+import type { FileStorageView, UsageReport } from "../usage"
 import { send } from "./circle-access"
 
 // What the Email app's page shows. The key itself is never sent; keyEnding is its last four characters.
@@ -44,6 +44,9 @@ export const getAddressState = () => send<AddressState & { ok: true }>("/api/add
 
 /** Settings → Usage: what the circle costs and the room it takes, for anyone in it. `fresh` asks Railway again rather than use a read from the last few minutes. */
 export const getUsage = (fresh = false) => send<{ ok: true; report: UsageReport }>(`/api/usage${fresh ? "?fresh=1" : ""}`, { method: "GET", signedIn: true })
+
+/** Settings → Usage → Storage (the owner): make the circle's bucket now rather than at the next housekeeping. */
+export const makeFileBucket = () => send<{ files: FileStorageView }>("/api/files", { method: "POST", signedIn: true })
 
 /** Connect Railway, step 1 (the owner): the address of Railway's consent page, for the browser to go to. */
 export const startRailwayConnection = () => send<{ authorizationUrl: string }>("/api/railway/connect", { method: "POST", signedIn: true })

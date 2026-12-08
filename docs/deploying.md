@@ -12,7 +12,7 @@ Both run the same three services (the Railway template on Railway, `docker-compo
 | Service | What it does | Reachable from |
 | --- | --- | --- |
 | `ascrivia` | The app: pages, the writing rooms, email and the housekeeping that runs every few minutes. It is also the front door to the sign-in service. | The internet |
-| `db` | Postgres, made from Supabase's image with the roles the sign-in service uses (`deploy/postgres`). Holds everything: writing, images, writing rooms and sign-ins, on one volume. | Inside the circle |
+| `db` | Postgres, made from Supabase's image with the roles the sign-in service uses (`deploy/postgres`). Holds everything: writing, images, writing rooms and sign-ins, on one volume. On Railway, images and books move to the circle's bucket once it has one (see [Images and books](#images-and-books)). | Inside the circle |
 | `auth` | Sign-in: accounts, passwords and reset links (Supabase's sign-in service). | Inside the circle |
 
 Only `ascrivia` is public. It forwards `/auth/v1` to `auth` (`server.ts`), talks to `db` directly,
@@ -138,6 +138,7 @@ Add these under **Variables** on Railway, or to `.env.instance` with Docker. Mos
 | `COLLAB_SECRET` | Signs room tickets and the server's own calls instead of secrets derived from `JWT_SECRET`. Leave it unset unless you have a reason. |
 | `ASCRIVIA_SCHEDULER` | `off` stops the background work (the five-minute housekeeping and the cost check) in this process. |
 | `ASCRIVIA_MIGRATE_WAIT` | How many seconds the first start waits for the database and sign-in service before giving up. `180` by default. |
+| `FILES_BUCKET`, `FILES_ENDPOINT`, `FILES_ACCESS_KEY_ID`, `FILES_SECRET_ACCESS_KEY`, `FILES_REGION`, `FILES_URL_STYLE` | A bucket of your own for images and books, instead of the one Ascrivia makes on Railway. `FILES_REGION` is `auto` unless you set it, and `FILES_URL_STYLE` is `virtual` (the bucket's name in the address's host, as Railway's buckets are) unless you set `path` (MinIO and most self-hosted storage). The address has to be https and on the public internet, as for the Backups app. See [Images and books](#images-and-books). |
 
 ### The `db` service
 
@@ -392,7 +393,8 @@ costs. It shows:
 - **What it's used for**: what each part has used so far, in plain words: the app, your writing (the
   database), and sign-in.
 - **The last 7 days**: memory and processor use.
-- **Storage**: how full the disk is, and how much room your writing, images and writing rooms take.
+- **Storage**: how full the disk is, how much room your writing, images, books and writing rooms take,
+  and whether images and books are in the circle's bucket yet.
 - **Your share**: your projects, words and images. The owner and co-owners also see everyone's.
 
 Warnings come first, each with the button that fixes it. Lucy brings the owner and co-owners the same
@@ -416,7 +418,9 @@ What it asks for, and why:
   project's usage, charts and disk sizes. It doesn't ask for any access to your workspace or its
   billing, so it **never sees your card or your billing details**. Plans, credit, the card and the
   spending limit stay on Railway's own pages, and Usage links to them.
-- It only reads. It never deploys, changes or deletes anything on Railway.
+- It reads, and makes one thing: a bucket named `files` in the circle's project, for images and books
+  (see [Images and books](#images-and-books)). Apart from that, it never deploys, changes or deletes
+  anything on Railway.
 - Each circle registers its own app with Railway when you connect, so there's no shared app and
   nobody else is involved. What Railway hands back is kept encrypted in the circle's database and is
   never sent to a browser. A daily check refreshes the connection if nobody has used it for a month, so
@@ -439,6 +443,35 @@ on Railway, gives a rough guess of the monthly cost, labelled as a guess.
 choose. The least it allows is $10, and when it's reached everything on your Railway account stops,
 including the circle, so set it well above what the circle normally costs. A lower amount can instead
 just email you. Usage links to the page where you set either.
+
+## Images and books
+
+The pictures writers add (avatars, banners, covers, moodboards) and the EPUBs and PDFs they add to read in
+**Library → Your books** are kept in a **Railway bucket** of the circle's own, named `files`, in the
+circle's project. The database keeps a note of each one and the bucket keeps the bytes, so they don't fill
+the database's disk (0.5 GB on Railway's Free plan). The bucket is private: files only leave it through the
+circle, and a writer's own books only ever reach that writer.
+
+- **It's made for you.** Once Railway is connected, the five-minute housekeeping makes the bucket, checks it
+  with a small test file, and keeps its keys encrypted under `JWT_SECRET`. Then it moves what's already in
+  the database into the bucket, a few files at a time, reading each one back before the database lets its
+  copy go. **Settings → Usage → Storage** says where files are kept, and has a **Make it now** button for an
+  owner who doesn't want to wait.
+- **Before there's a bucket**, and with Docker, files stay in the database as they always have. Books can be
+  up to 50 MB with a bucket and 15 MB without.
+- **If Railway won't let Ascrivia make it**, Storage says so. On the project's canvas choose **Create →
+  Bucket** and name it `files`; Ascrivia uses it the next time it tries (or press **Try again**). If the
+  canvas shows changes waiting after the bucket was made, press **Deploy** there.
+- **A bucket of your own.** Set the `FILES_*` variables (see [Optional](#optional-on-the-ascrivia-service))
+  to use any S3 bucket instead, on Railway or with Docker. On Railway they can point at a bucket in the
+  project: `${{files.BUCKET}}`, `${{files.ENDPOINT}}`, `${{files.ACCESS_KEY_ID}}`,
+  `${{files.SECRET_ACCESS_KEY}}` and `${{files.REGION}}`.
+- **What it costs.** Railway charges $0.015 per GB a month for what a bucket holds. A circle's images and a
+  shelf of books come to well under a gigabyte, so cents. A bucket isn't a service, so it doesn't count
+  toward the Free plan's three; on the Free plan a bucket holds up to 10 GB, and if the month's $5 runs out
+  Railway stops handing out its files until the next month, but keeps them.
+- **Backups.** Railway's own volume backups are of the database's disk and don't include the bucket. The
+  [Backups app](#the-backups-app) does: see below.
 
 ## One copy only
 
@@ -540,6 +573,13 @@ passphrase**: with it a restored circle carries on as it was, including the Back
 everyone signs in again and those settings are entered again. A backup doesn't hold `POSTGRES_PASSWORD`
 or `.env.instance` either.
 
+**Images and books in the bucket.** They aren't in the database, so each backup also copies the ones it
+hasn't copied before into `ascrivia/<circle>/files/`, each locked with the same passphrase, one file to one
+copy. A copy stays while its file is in the circle, and for as many days as you keep backups after it's
+deleted. A circle restored from a backup gets them back by itself: when it's asked for a file its bucket
+doesn't have, it takes the backup's copy (with the Backups app set up as it was, which needs the old
+`JWT_SECRET`) and puts it in its own bucket. Each copy also opens like a backup, with the backup tool below.
+
 **Where the files go.** `ascrivia/<circle>/<time>.dump.enc` in your bucket, where `<circle>` is ten
 letters and digits made from the circle's secret, so two circles can share a bucket and neither removes
 the other's backups. Ascrivia only ever removes files named exactly like that in its own folder: anything
@@ -600,8 +640,10 @@ a newer server). The database isn't reachable from the internet, so open it for 
    database costs next to nothing.
 5. Also copy `JWT_SECRET` from the **ascrivia** service's **Variables**, and keep it with the dump.
 
-Keep the dump and the secret somewhere other than Railway. The dump holds the writing, the images and
-the accounts (with their passwords hashed). It doesn't hold the secrets that make the circle's keys, so
+Keep the dump and the secret somewhere other than Railway. The dump holds the writing, the images still
+in the database and the accounts (with their passwords hashed). It doesn't hold the images and books in
+the circle's bucket: for those, use the Backups app (see [Images and books](#images-and-books)).
+It doesn't hold the secrets that make the circle's keys, so
 without `JWT_SECRET` a restored circle works, but everyone signs in again, and the email key, the
 Railway connection and the owner's spare keys have to be set up again.
 
@@ -664,7 +706,9 @@ You need `pg_restore` version 17 or newer on your computer (it comes with Postgr
 
 Without the old `JWT_SECRET`, skip step 5. The restored circle works, but everyone signs in again, and
 the email key, the Backups settings, the Railway connection and the owner's spare keys are set up again.
-New backups then go to a new folder in your bucket, because the folder's name is made from the secret.
+New backups then go to a new folder in your bucket, because the folder's name is made from the secret,
+and the images and books from the old circle's bucket don't come back by themselves: their copies are in
+the old folder's `files/`, and each opens with the backup tool.
 
 #### Into a new circle with Docker (`npm run instance`)
 
@@ -708,7 +752,8 @@ Because the circle is a standard Postgres database and a Docker image, it can le
 like, to Docker on your own computer or any server.
 
 1. Take a copy of the database (a backup from the Backups app, opened, or a `pg_dump` by hand) and keep
-   `JWT_SECRET`, as above.
+   `JWT_SECRET`, as above. Images and books in the circle's bucket come with a backup from the Backups
+   app, and the new circle takes them from it as they're opened; a `pg_dump` by hand doesn't hold them.
 2. On the new computer, `git clone` the repository and follow *Into a new circle with Docker* under
    [Restoring](#restoring): it starts a new, empty circle, stops the app and the sign-in service, restores
    the dump and sets `JWT_SECRET` and `APP_URL` before starting everything again.

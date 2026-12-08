@@ -13,7 +13,9 @@ import { sharedSql } from "./postgres"
 import { railwayIds } from "./railway"
 import type { RailwayDeps } from "./railway-access"
 import { deriveSecret, platformOf } from "./stack"
-import { imageUsageByOwner, storageUsage, writingUsageByOwner } from "./usage-queries"
+import { fileDeps } from "./file-storage"
+import { fileStorageView } from "./files"
+import { bookUsageByOwner, imageUsageByOwner, storageUsage, writingUsageByOwner } from "./usage-queries"
 import type { UsageDeps } from "./usage-report"
 
 /** The Railway connection's services: the database, the key its sealed access opens with, and the environment. */
@@ -26,9 +28,10 @@ export function usageDeps(): UsageDeps {
     adminIds: parseAdminIds(process.env.ASCRIVIA_ADMIN_IDS),
     measure: async () => {
       const sql = sharedSql()
-      const [storage, writing, images] = await Promise.all([storageUsage(sql), writingUsageByOwner(sql), imageUsageByOwner(sql)])
-      return { storage, writing, images }
+      const [storage, writing, images, books] = await Promise.all([storageUsage(sql), writingUsageByOwner(sql), imageUsageByOwner(sql), bookUsageByOwner(sql)])
+      return { storage, writing, images, books }
     },
+    files: () => fileStorageView(fileDeps()),
   }
 }
 

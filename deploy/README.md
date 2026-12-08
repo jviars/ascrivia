@@ -16,7 +16,8 @@ The same circle is described three ways, which have to stay in step:
 ## What the template contains
 
 Three services, which fits every Railway plan's limit on services per project (the Free plan
-allows 3, the trial 5). Only `ascrivia` gets a public address; it forwards sign-in (`/auth/v1`) to `auth` over
+allows 3, the trial 5), and a bucket named `files` for images and books, which isn't a service and
+doesn't count toward that limit. Only `ascrivia` gets a public address; it forwards sign-in (`/auth/v1`) to `auth` over
 Railway's private network and talks to `db` directly. The secrets (the circle's `JWT_SECRET`, the
 database password and the setup code) come from Railway's template functions, so every deploy makes
 its own and the person deploying fills in nothing.
@@ -45,6 +46,11 @@ ASCRIVIA_SETUP_CODE=${{secret(12, "0123456789ABCDEFGHJKMNPQRSTVWXYZ")}}
 DATABASE_URL=postgres://postgres:${{db.POSTGRES_PASSWORD}}@${{db.RAILWAY_PRIVATE_DOMAIN}}:5432/postgres
 SUPABASE_AUTH_URL=http://${{auth.RAILWAY_PRIVATE_DOMAIN}}:9999
 RAILWAY_HEALTHCHECK_TIMEOUT_SEC=600
+FILES_BUCKET=${{files.BUCKET}}
+FILES_ENDPOINT=${{files.ENDPOINT}}
+FILES_ACCESS_KEY_ID=${{files.ACCESS_KEY_ID}}
+FILES_SECRET_ACCESS_KEY=${{files.SECRET_ACCESS_KEY}}
+FILES_REGION=${{files.REGION}}
 ```
 
 `JWT_SECRET` is the circle's one secret: the server mints the keys from it, checks every sign-in
@@ -67,6 +73,17 @@ only when they need one; `.env.example` lists them. Visitors' addresses need not
 Railway the server reads the `X-Real-IP` header Railway's edge sets (`server/visitor.ts`). Railway adds
 `RAILWAY_PROJECT_ID`, `RAILWAY_ENVIRONMENT_ID`, `RAILWAY_SERVICE_ID`, `RAILWAY_PROJECT_NAME` and
 `RAILWAY_PUBLIC_DOMAIN` by itself, and the Usage screen uses them.
+
+The `FILES_*` variables point the app at the template's bucket (`lib/server/files.ts`), so a new
+circle keeps images and books there from its first upload. A circle made without them (an older
+template) makes the same bucket itself once its owner connects Railway, so either works without a
+release.
+
+### files (bucket)
+
+- **Add New → Bucket**, named exactly `files`: the variables above refer to it by name. Railway's
+  buckets are private and named in the address's host, which is what the app expects unless
+  `FILES_URL_STYLE=path` says otherwise.
 
 ### db
 
@@ -168,6 +185,7 @@ template"), so build Ascrivia's by hand in the template editor too:
 2. **Add New → Docker Image** three times, with the images above, renamed to exactly `ascrivia`,
    `db` and `auth`.
 3. Right-click `db` → **Attach Volume**, mounted at `/var/lib/postgresql/data`, named `db-data`.
+   Then **Add New → Bucket**, named `files`.
 4. On `ascrivia` and `db`: **Settings → Source → Configure auto updates**, as listed above (a tag
    that isn't a version number has no patch or minor choice: Railway redeploys whenever a new image
    is pushed to it).
@@ -185,7 +203,9 @@ template"), so build Ascrivia's by hand in the template editor too:
    `"ready":true` and `"needsOwner":true` (with `"codeSource":"variable"`), then that `/setup` refuses
    a wrong setup code and sets up a circle with the one in the `ascrivia` service's Variables (and
    that the same code is in its Deploy Logs, in the "This circle has no owner yet" link). Delete the
-   test project afterwards: a trial account counts every project against its limits.
+   test project afterwards: a trial account counts every project against its limits. Also check
+   that Settings → Usage → Storage says images and books are kept in the bucket, from the template
+   (it reads the `FILES_*` variables).
 
 ## Publishing it
 

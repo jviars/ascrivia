@@ -4,6 +4,17 @@
 
 import type { HostingOverview, RailwayPages, RoughEstimate } from "./hosting"
 
+/** Where the circle keeps images and books (lib/server/files.ts). */
+export interface FileStorageView {
+  // Where new files go.
+  where: "bucket" | "database"
+  // Where the bucket's details came from: the server's variables, or the bucket the circle made on Railway.
+  source: "environment" | "railway" | null
+  bucket: string | null
+  // Why there's no bucket yet, in words for the owner.
+  problem: string | null
+}
+
 export type UsagePlatform = "railway" | "compose" | "server"
 
 /** The circle's connection to its Railway project, as the owner needs to see it. */
@@ -28,19 +39,29 @@ export interface MemberShare {
   words: number
   images: number
   imageBytes: number
+  // Books they uploaded to read.
+  books: number
+  bookBytes: number
   // Their projects with every page and history, books and series.
   writingBytes: number
-  // Writing and images.
+  // Writing, images and uploaded books.
   totalBytes: number
 }
 
-/** How much room the circle takes in its database, measured by the app itself. */
+/** How much room the circle takes, measured by the app itself: its database, and its bucket when it has one. */
 export interface StorageReport {
   // The whole database on disk.
   databaseBytes: number
   writingBytes: number
+  // Images and uploaded books, wherever they're kept.
   imageBytes: number
   images: number
+  bookBytes: number
+  books: number
+  // How much of that is in the bucket rather than the database.
+  bucketBytes: number
+  // Where they're kept; null where that couldn't be read.
+  files: FileStorageView | null
   // What writing rooms keep between sessions; null where the server keeps them nowhere but memory.
   roomBytes: number | null
   // Sign-ins, the circle's board and settings, indexes and Postgres's own bookkeeping.

@@ -1,0 +1,71 @@
+// Library → Your books: GET lists the signed-in writer's own books, POST adds one (an EPUB with the text
+// their browser made from it, or a PDF). Only ever theirs (lib/server/own-books.ts).
+
+import { CommunityError } from "@/lib/community/api"
+import { notReady, refuse, reply, requireMember, STARTING, TOO_MANY } from "@/lib/server/access-routes"
+import { getServerDb } from "@/lib/server/db"
+import { serverFileStore } from "@/lib/server/file-storage"
+import { addOwnBook, listOwnBooks, MAX_BOOK_BYTES, MAX_TEXT_BYTES } from "@/lib/server/own-books"
+import { slidingWindow } from "@/lib/server/rate-limit"
+
+export const dynamic = "force-dynamic"
+
+const perAccount = slidingWindow(30, 60 * 60 * 1000)
+
+const maxBytes = async () => ((await serverFileStore().catch(() => null)) ? MAX_BOOK_BYTES.bucket : MAX_BOOK_BYTES.database)
+
+export async function GET(request: Request) {
+  const waiting = notReady()
+  if (waiting) return waiting
+  try {
+    const who = await requireMember(request)
+    if (who instanceof Response) return who
+    const [books, limit] = await Promise.all([listOwnBooks({ db: getServerDb(), userId: who.userId }), maxBytes()])
+    return reply({ books, maxBytes: limit })
+  } catch (error) {
+    console.error("Listing someone's books failed:", error)
+    return refuse(503, STARTING)
+  }
+}
+
+export async function POST(request: Request) {
+  const waiting = notReady()
+  if (waiting) return waiting
+  try {
+    const who = await requireMember(request)
+    if (who instanceof Response) return who
+    if (perAccount(`own-books:${who.userId}`)) return refuse(429, TOO_MANY)
+    const limit = await maxBytes()
+    // The file, an EPUB's text, and the form around them; anything far past that isn't a book this circle takes.
+    if (Number(request.headers.get("content-length") ?? 0) > limit + MAX_TEXT_BYTES + 1024 * 1024) {
+      return refuse(413, `That book is bigger than the ${Math.round(limit / (1024 * 1024))} MB this circle takes.`)
+    }
+    let form: FormData
+    try {
+      form = await request.formData()
+    } catch {
+      return refuse(400, "That book didn’t arrive whole. Try again.")
+    }
+    const file = form.get("file")
+    if (!(file instanceof Blob)) return refuse(400, "Choose an EPUB or a PDF.")
+    const textPart = form.get("text")
+    let text: unknown
+    if (textPart instanceof Blob) {
+      if (textPart.size > MAX_TEXT_BYTES) return refuse(413, "That EPUB has more text than Ascrivia’s reader opens.")
+      try {
+        text = JSON.parse(await textPart.text())
+      } catch {
+        return refuse(400, "That EPUB’s text didn’t arrive whole. Try adding it again.")
+      }
+    }
+    const book = await addOwnBook(
+      { db: getServerDb(), userId: who.userId, hasBucket: limit === MAX_BOOK_BYTES.bucket },
+      { file, fileName: file instanceof File ? file.name : "", text, title: form.get("title"), author: form.get("author") },
+    )
+    return reply({ book })
+  } catch (error) {
+    if (error instanceof CommunityError) return refuse(error.code === "slow-down" ? 429 : 400, error.message)
+    console.error("Adding someone's book failed:", error)
+    return refuse(503, "Ascrivia couldn’t keep that book just now. Try again in a moment.")
+  }
+}
