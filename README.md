@@ -77,18 +77,13 @@ The quickest way to start a circle, and the one that suits a group without a dev
    signs people in. Every password and key is made for you, so there's nothing to fill in.
 3. After a few minutes, open the address shown on the **ascrivia** service (it ends in
    `.up.railway.app`). The first start sets up the database, so give it a moment.
-4. Find your **setup code**. In your Railway project, open the **ascrivia** service, then **Variables**,
-   find **ASCRIVIA_SETUP_CODE** and press the eye to show it. It looks like `7K4M-PQ2X-9DRF`. The same
-   code is in the service's Deploy Logs, in the line that starts "This circle has no owner yet", which
-   also has a link that opens the setup page with the code filled in.
-5. Set up your circle: enter the setup code, name the circle, add your pen name, email and a password,
-   and agree to the Ascrivia Terms. Do this yourself before you share the address. Only someone with
-   the setup code can set up a new circle, so a stranger who finds its address first can't become its
-   owner.
-6. Save your spare keys. Ascrivia shows eight one-time keys once and asks you to download or print
+4. Set up your circle: name it, add your pen name, email and a password, and agree to the Ascrivia
+   Terms. Do this as soon as it opens, before you share the address: the first person to set up a new
+   circle becomes its owner.
+5. Save your spare keys. Ascrivia shows eight one-time keys once and asks you to download or print
    them. They're how you get back in if you forget your password and the circle can't send email.
    Then your desk shows a **Getting started** list, beginning with how paying for the circle works.
-7. Invite your friends from **Settings → People**. Make an invite link, choose how long it lasts and how
+6. Invite your friends from **Settings → People**. Make an invite link, choose how long it lasts and how
    many people can use it, copy it, and send it by text or message. Each friend picks a pen name, an
    email and a password.
 
@@ -159,8 +154,7 @@ npm run instance
 ```
 
 The first run writes `.env.instance` with fresh secrets, builds Ascrivia, starts everything and
-prints the address: **http://localhost:8080**, and a link that opens it with your setup code filled in
-(`npm run instance` prints it again, any time, until the circle has an owner). Open the link, set up
+prints the address: **http://localhost:8080**, and the link to its setup page. Open the link, set up
 your circle and save your spare keys.
 
 > [!IMPORTANT]
@@ -287,7 +281,6 @@ are likely to want:
 | Name | What it does |
 | --- | --- |
 | `RESEND_API_KEY`, `EMAIL_FROM` | Email through Resend, as a fallback for anything not set in **Settings → Apps → Email (Resend)**. Most circles set it in the app instead. |
-| `ASCRIVIA_SETUP_CODE` | The code that sets up a new circle, so a stranger can't claim it before its owner does. The Railway template makes one. Without it, one is made from `JWT_SECRET`, and shown in the server's log until the circle has an owner. |
 | `ASCRIVIA_ADMIN_IDS` | A way back in: accounts that are always owners, even if the owners in the database were lost. |
 | `ASCRIVIA_RECOVERY_EMAIL`, `ASCRIVIA_RECOVERY_CODE` | A last resort for an owner with no password and no spare keys. Works once, within an hour of the server starting with them. |
 | `APP_URL` | The circle's address. Railway sets it; change it only to put reset links on your own domain. |
@@ -306,8 +299,7 @@ npm run dev:stack      # starts the database and sign-in service, and writes .en
 npm run dev            # the app on http://localhost:3000, restarting on changes
 ```
 
-Open http://localhost:3000 and set up a circle, as an owner would. `npm run dev` prints the setup link
-with the circle's setup code in it, as the server starts. `npm run dev:stack -- down` stops
+Open http://localhost:3000 and set up a circle, as an owner would. `npm run dev:stack -- down` stops
 the stack and keeps the database; `npm run dev:stack -- reset` deletes it.
 
 ```bash

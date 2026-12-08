@@ -2,9 +2,7 @@
 // (GOTRUE_DISABLE_SIGNUP), so accounts are made here, by the server, in two ways:
 //
 //   createOwner  the first person to open a new circle sets it up: the circle's name, their own
-//                account (the owner's), and eight one-time spare keys for getting back in. It takes the
-//                circle's setup code too (lib/server/setup-code.ts), so a stranger who finds a new
-//                circle's address before its owner does can't claim it.
+//                account (the owner's), and eight one-time spare keys for getting back in.
 //   joinCircle   anyone holding a valid invite link makes an account and is in.
 //
 // Both mark the account they make (MEMBER_MARK in its app_metadata, which only the server can change),
@@ -25,7 +23,6 @@ import { cleanUserText } from "../community/text"
 import type { GroupInvite, SiteRoleRecord, User } from "../community/types"
 import { TERMS_VERSION } from "../terms"
 import { normalizeEmail, type AuthAdmin } from "./auth-users"
-import { normalizeSetupCode, setupCodeMatches } from "./setup-code"
 import { replaceSpareKeys } from "./spare-keys"
 
 // What the server writes into an account's app_metadata when it makes it. Unlike user_metadata, a
@@ -47,11 +44,6 @@ export interface AccessDeps {
   // What spare keys are hashed with (deriveSecret("spare-keys") in lib/server/stack.ts).
   secret: string
   now?: () => Date
-}
-
-export interface SetupDeps extends AccessDeps {
-  // The circle's setup code (setupCode() in lib/server/setup-code.ts). With none, nobody can set up.
-  setupCode: string
 }
 
 const record = (raw: unknown): Record<string, unknown> => (raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {})
@@ -132,21 +124,13 @@ export interface OwnerSetup {
   spareKeys: string[]
 }
 
-// What a visitor is told when the code is missing or wrong: the same whatever state the circle is in,
-// and never the code or a hint of it.
-export const SETUP_CODE_MISSING = "Enter the setup code first. The page says where to find it."
-export const SETUP_CODE_WRONG = "That setup code isn’t right. Check it and try again."
-
 /**
- * Sets up a new circle. Only works while nobody has an account, and only for a visitor who has the
- * circle's setup code: it makes the owner's account, names the circle and returns the owner's spare
- * keys. The caller has checked that the server is ready and has limited how often one visitor can try.
+ * Sets up a new circle. Only works while nobody has an account: it makes the owner's account, names
+ * the circle and returns the owner's spare keys. The caller has checked that the server is ready and
+ * has limited how often one visitor can try.
  */
-export async function createOwner(deps: SetupDeps, raw: unknown): Promise<Outcome<OwnerSetup>> {
+export async function createOwner(deps: AccessDeps, raw: unknown): Promise<Outcome<OwnerSetup>> {
   const input = record(raw)
-  // Before anything else is looked at, so a stranger learns nothing else about the circle.
-  if (typeof input.setupCode !== "string" || !normalizeSetupCode(input.setupCode)) return refuse(403, SETUP_CODE_MISSING)
-  if (!setupCodeMatches(input.setupCode, deps.setupCode)) return refuse(403, SETUP_CODE_WRONG)
   const circleName = cleanCircleName(input.circleName)
   if (!circleName) return refuse(400, "Give your circle a name of at least two letters.")
   const details = checkDetails(input)

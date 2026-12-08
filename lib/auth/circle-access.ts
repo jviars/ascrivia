@@ -37,8 +37,6 @@ export interface SetupInput {
   email: string
   password: string
   termsVersion: string
-  // The circle's setup code, as the person typed it or the link gave it.
-  setupCode: string
 }
 
 /** Sets up a new circle: the owner's account, and their spare keys (shown once). */

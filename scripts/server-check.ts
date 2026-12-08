@@ -637,10 +637,9 @@ async function main() {
     }
   })
 
-  await test("/api/setup says where the setup code comes from while the circle needs an owner, and never says the code", async () => {
+  await test("/api/setup says whether the circle needs an owner, and nothing once it has one or while it's starting", async () => {
     const setupRoute = await import("../app/api/setup/route")
     const { forgetSetupCheck } = await import("../lib/server/startup")
-    const { derivedSetupCode } = await import("../lib/server/setup-code")
     // A stand-in for the sign-in service: healthy, and with or without accounts.
     let accounts: { id: string }[] = []
     const auth = createServer((request, response) => {
@@ -656,37 +655,27 @@ async function main() {
       forgetSetupCheck()
       const response = await setupRoute.GET()
       const text = await response.text()
-      return { text, body: JSON.parse(text) as { ready: boolean; needsOwner: boolean; codeSource: string | null } }
+      return { text, body: JSON.parse(text) as { ready: boolean; needsOwner: boolean } }
     }
     try {
       process.env.JWT_SECRET = SECRET
       process.env.DATABASE_URL = "postgres://postgres:pw@127.0.0.1:1/postgres"
       process.env.SUPABASE_AUTH_URL = `http://127.0.0.1:${(auth.address() as AddressInfo).port}`
-      delete process.env.ASCRIVIA_SETUP_CODE
-      const derived = derivedSetupCode(SECRET)
       const first = await asked()
       assert.equal(first.body.ready, true)
       assert.equal(first.body.needsOwner, true)
-      assert.equal(first.body.codeSource, "derived")
-      for (const secret of [derived, derived.replaceAll("-", "")]) assert.ok(!first.text.includes(secret), "the answer never holds the code")
+      assert.ok(!first.text.includes(SECRET), "the answer never holds a secret")
 
-      process.env.ASCRIVIA_SETUP_CODE = "7K0MPQ1X9DRF"
-      const variable = await asked()
-      assert.equal(variable.body.codeSource, "variable")
-      for (const secret of ["7K0MPQ1X9DRF", "7K0M-PQ1X-9DRF", "7K0M", derived]) assert.ok(!variable.text.includes(secret), "the answer never holds the code")
-
-      // Once someone has an account the code has done its job, and the answer stops mentioning it.
       accounts = [{ id: "00000000-0000-4000-8000-000000000001" }]
       const owned = await asked()
       assert.equal(owned.body.needsOwner, false)
-      assert.equal(owned.body.codeSource, null)
 
       // Nor while the database is still being brought up to date.
       accounts = []
       setStartup({ state: "migrating" })
       const starting = await asked()
       assert.equal(starting.body.ready, false)
-      assert.equal(starting.body.codeSource, null)
+      assert.equal(starting.body.needsOwner, false)
     } finally {
       setStartup(null)
       forgetSetupCheck()

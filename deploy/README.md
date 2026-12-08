@@ -18,8 +18,8 @@ The same circle is described three ways, which have to stay in step:
 Three services, which fits every Railway plan's limit on services per project (the Free plan
 allows 3, the trial 5), and a bucket named `files` for images and books, which isn't a service and
 doesn't count toward that limit. Only `ascrivia` gets a public address; it forwards sign-in (`/auth/v1`) to `auth` over
-Railway's private network and talks to `db` directly. The secrets (the circle's `JWT_SECRET`, the
-database password and the setup code) come from Railway's template functions, so every deploy makes
+Railway's private network and talks to `db` directly. The secrets (the circle's `JWT_SECRET` and the
+database password) come from Railway's template functions, so every deploy makes
 its own and the person deploying fills in nothing.
 
 The service names must be exactly `ascrivia`, `db` and `auth`: the variables refer to each other by
@@ -42,7 +42,6 @@ name.
 PORT=8080
 APP_URL=https://${{RAILWAY_PUBLIC_DOMAIN}}
 JWT_SECRET=${{secret(64, "abcdef0123456789")}}
-ASCRIVIA_SETUP_CODE=${{secret(12, "0123456789ABCDEFGHJKMNPQRSTVWXYZ")}}
 DATABASE_URL=postgres://postgres:${{db.POSTGRES_PASSWORD}}@${{db.RAILWAY_PRIVATE_DOMAIN}}:5432/postgres
 SUPABASE_AUTH_URL=http://${{auth.RAILWAY_PRIVATE_DOMAIN}}:9999
 RAILWAY_HEALTHCHECK_TIMEOUT_SEC=600
@@ -58,14 +57,10 @@ against it, and derives its other secrets (room tickets, its own signed calls, w
 encrypted) from it. Changing it later signs everyone out and loses anything stored encrypted, so it
 is made once, by the template.
 
-`ASCRIVIA_SETUP_CODE` is the code that sets up the circle, so that a stranger who finds the new
-circle's `*.up.railway.app` address (new certificates are public, and scanners probe new hosts)
-can't set it up before its owner does. Railway's `secret(length, alphabet)` makes twelve characters
-from Crockford's base32 (no I, L, O or U), which the app shows as `XXXX-XXXX-XXXX`
-(`lib/server/setup-code.ts`). The owner reads it from the `ascrivia` service's **Variables** (the
-eye shows it), and the server prints it in a link in its Deploy Logs while the circle has no owner.
-A circle without the variable (one made from an older template) works the same, with a code the
-server makes from `JWT_SECRET`, so the variable can be added or left out without a release.
+A new circle is set up by the first person to open it. Railway's generated `*.up.railway.app`
+addresses share one wildcard certificate, so a new circle's address isn't published in certificate
+logs and its random suffix can't be guessed; the owner opens it as soon as the deploy finishes.
+`ASCRIVIA_SETUP_CODE`, which older templates made, does nothing now and can be deleted.
 
 Nothing else belongs in the template. The owner connects email in the app (Settings → Apps → Email (Resend)), so
 `RESEND_API_KEY` and `EMAIL_FROM` stay out, and the ways back in are for an owner to add by hand
@@ -191,18 +186,16 @@ template"), so build Ascrivia's by hand in the template editor too:
    is pushed to it).
 5. Paste each service's variables into its **Variables → Raw Editor**, from the blocks above. Each
    `${{...}}` stays as it is: Railway fills in the references, and `secret(...)` makes a new value
-   for every deploy. Check that `JWT_SECRET`, `ASCRIVIA_SETUP_CODE` and `POSTGRES_PASSWORD` show as
+   for every deploy. Check that `JWT_SECRET` and `POSTGRES_PASSWORD` show as
    generated; if the editor took the quotes or the space in `secret(64, "abcdef0123456789")`
-   differently, add those three with **New Variable** instead.
+   differently, add those two with **New Variable** instead.
 6. On `ascrivia`: **Settings → Networking → HTTP Proxy** on port `8080` (a generated domain),
    healthcheck path `/api/health` under **Deploy**, replicas left at 1, Serverless off.
 7. **Apply** the changes. Under the template's settings, set the name (Ascrivia), the icon, a
    description (for example: a private place for a small circle of writers to write, share drafts
    and write together), and the source repository, `https://github.com/jviars/ascrivia`.
 8. Deploy it once into a fresh project and check, at the new domain, that `/api/setup` answers
-   `"ready":true` and `"needsOwner":true` (with `"codeSource":"variable"`), then that `/setup` refuses
-   a wrong setup code and sets up a circle with the one in the `ascrivia` service's Variables (and
-   that the same code is in its Deploy Logs, in the "This circle has no owner yet" link). Delete the
+   `"ready":true` and `"needsOwner":true`, then that `/setup` sets up a circle. Delete the
    test project afterwards: a trial account counts every project against its limits. Also check
    that Settings → Usage → Storage says images and books are kept in the bucket, from the template
    (it reads the `FILES_*` variables).

@@ -10,9 +10,6 @@ export interface SetupStatus {
   migration: { problem: "wrong_password" | "unreachable" | "bad_url" | "services_not_ready" | "migration_failed"; detail: string | null } | null
   // Nobody has an account yet: the first person to open the circle sets it up.
   needsOwner: boolean
-  // While the circle needs an owner: where the setup code comes from (the ASCRIVIA_SETUP_CODE variable,
-  // or made from JWT_SECRET and shown in the server's log). Never the code itself.
-  codeSource: "variable" | "derived" | null
 }
 
 // While the database is being brought up to date the answer changes within a minute; a problem that

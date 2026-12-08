@@ -25,8 +25,7 @@ copy keys or run commands.
 
 **For an owner:** press **Deploy on Railway** in the [README](../README.md), sign in to Railway (or
 create an account), and press **Deploy**. After a few minutes, open the address shown on the
-**ascrivia** service, set up your circle with the setup code from its **Variables** (see
-[First run](#first-run)), save your spare keys, and invite your friends from **Settings → People**.
+**ascrivia** service, set up your circle (see [First run](#first-run)), save your spare keys, and invite your friends from **Settings → People**.
 
 In Railway, a circle is one project with three boxes. Click a box to open the service. Its
 **Deployments** tab shows what's running and has a **Redeploy** button, **Variables** holds its
@@ -51,7 +50,7 @@ npm run instance
 
 The first run writes `.env.instance` with new secrets (keep it: the database is locked with them),
 builds Ascrivia, starts the three services and prints the address, http://localhost:8080, with a link
-to set the circle up (it has your setup code in it; see [First run](#first-run)). Then:
+to set the circle up (see [First run](#first-run)). Then:
 
 ```bash
 npm run instance -- logs    # follow what's happening
@@ -120,7 +119,6 @@ for local use.
 | `PORT` | The port the server listens on: `8080` on Railway and in Docker, `3000` for `npm run dev`. | The template; `docker-compose.yml` |
 | `APP_URL` | The circle's public address, without a trailing slash. Links the server writes into emails (a password reset) use it, and it tells the sign-in service where the circle lives. When it isn't set, the server uses `https://` plus `RAILWAY_PUBLIC_DOMAIN`, then the address a request came to. | The template (`https://${{RAILWAY_PUBLIC_DOMAIN}}`); `.env.instance` (`http://localhost:8080` unless you chose another) |
 | `JWT_SECRET` | The circle's one secret, 64 hex characters. The keys the app uses, the check on every sign-in, the room tickets, the server's own signed calls and what is stored encrypted (the email key, the Railway connection) all come from it. **Never change it:** that signs everyone out, makes the saved email key and Railway connection unreadable, and stops the owner's spare keys working. Keep a copy somewhere safe. | The template makes one for each circle; `npm run instance` writes it to `.env.instance` |
-| `ASCRIVIA_SETUP_CODE` | The code that sets up a new circle, twelve letters and numbers like `7K4M-PQ2X-9DRF` (capitals or not, with or without dashes; O reads as 0, I and L as 1). Only someone with it can become the owner, so a stranger who finds a new circle's address first can't claim it. It does nothing once the circle has an owner. Without this variable (a circle made from an older template, or Docker, or `npm run dev`), the server makes one from `JWT_SECRET` instead, so there is nothing to add; either way it is printed in the server's log, in a link, until the circle has an owner. | The template makes one for each circle; optional with Docker (`.env.instance`) |
 | `DATABASE_URL` | The database's address on the private network, with its password. | The template; `docker-compose.yml` |
 | `SUPABASE_AUTH_URL` | Where the sign-in service answers on the private network (`http://auth:9999` with Docker). | The template; `docker-compose.yml` |
 | `RAILWAY_HEALTHCHECK_TIMEOUT_SEC` | Railway's own setting: how long it waits for the first health check. `600`, because a new circle waits for its database and sign-in service and then sets up the database. | The template |
@@ -171,29 +169,13 @@ circle's email itself. The sign-in service reads the circle's address once, as i
 
 ## First run
 
-A new circle has no accounts, so its first visitor sets it up, if they have its **setup code**. Railway
-gives a new circle a public address that others can find, so the code is what makes sure only the person
-who put the circle online can become its owner. Open the circle's address yourself before you share it
-with anyone.
+A new circle has no accounts, so its first visitor sets it up and becomes its owner. Open the circle's
+address yourself as soon as it's running, before you share it with anyone. On Railway the address it's
+given ends in random letters and numbers that nobody else knows. On a server of your own, set the circle
+up before you put it on your domain, or right after.
 
-Where to find the setup code:
-
-- **Railway, a circle made from the current template:** the **ascrivia** service, then **Variables**.
-  Find **ASCRIVIA_SETUP_CODE** and press the eye to show it.
-- **Railway, a circle without that variable** (made from an older template): the **ascrivia** service,
-  then **Deployments → View logs**. Look for the line that starts "This circle has no owner yet". It ends
-  in a link, and the code is in it, after `code=`.
-- **Docker (`npm run instance`):** it was printed when you ran it, as a link to the setup page with the
-  code in it. Run `npm run instance` again to see it again.
-- **Anywhere else, and `npm run dev`:** the server prints the same "This circle has no owner yet" line
-  when it starts.
-
-The line is printed each time the server starts while the circle has no owner, and never once it has
-one. The setup link doesn't send the code anywhere: the browser keeps what comes after the `#` to
-itself, and the page takes it out of the address as soon as it opens.
-
-1. Open the link from the log, or the circle's address (every page sends you to **Set up your
-   circle**). Enter the setup code if the page hasn't filled it in. Give the circle a name (everyone you
+1. Open the circle's address, or the link `npm run instance` printed (every page sends you to **Set up
+   your circle**). Give the circle a name (everyone you
    invite sees it and you can change it later), your pen name, your email, a password of at least 8
    characters, and agree to the Ascrivia Terms. Nobody is emailed to set up.
 2. **Save your spare keys.** Ascrivia shows eight one-time keys, once. Download the file or print them,
@@ -769,8 +751,7 @@ like, to Docker on your own computer or any server.
 | --- | --- |
 | The address shows a page about starting up, or needing a little help | See [When Ascrivia needs help to start](#when-ascrivia-needs-help-to-start). |
 | Railway says the deployment's health check failed | The first start waits for the database, then brings it up to date, and Railway gives it ten minutes. Open the **ascrivia** service's logs, and check that `db` and `auth` are **Active**. A failed update leaves the previous version serving. |
-| "Set up your circle" asks for a setup code and you can't find it | See [First run](#first-run) for where it is on Railway, with Docker and anywhere else. On Railway it is the **ascrivia** service's **Variables**, **ASCRIVIA_SETUP_CODE** (press the eye), or the line starting "This circle has no owner yet" in **Deployments → View logs**. With Docker, run `npm run instance` again. |
-| "That setup code isn't right" | Check it against the one in Variables or the log. Capitals, spaces and dashes don't matter, and O reads as 0, I and L as 1. If you changed `ASCRIVIA_SETUP_CODE` since you copied the link, use the new code. Ten tries an hour are allowed. |
+| A new circle says it's already set up, and you didn't set it up | Someone opened it before you. Nothing of yours is in it yet: delete the Railway project and deploy a new one (with Docker, `docker compose --env-file .env.instance down -v`, then `npm run instance`), then set it up as soon as it's running. |
 | An invite link says it can't be used | It may have run out of time or people. Make a new one in Settings → People. |
 | "Too many tries" or sign-in pauses | Ten wrong passwords for one email pause it for 15 minutes. Wait, or use a reset link. |
 | Emails aren't arriving | In Settings → Apps → Email (Resend), press **Send a test email**. Check the domain says **Verified** in Resend and the key isn't limited to another domain, then look in spam. The free plan sends 100 emails a day. Until email works, copy the links from Settings → People instead. |

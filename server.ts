@@ -15,9 +15,6 @@
 //   JWT_SECRET            the one secret: keys, sign-in checks and every other signing secret
 //   DATABASE_URL          the circle's Postgres
 //   SUPABASE_AUTH_URL     the sign-in service on the private network
-//   ASCRIVIA_SETUP_CODE   the code that sets up a new circle (the Railway template makes one); without
-//                         it, one is made from JWT_SECRET. A circle with no owner prints the setup link
-//                         with it as the server starts (lib/server/setup-code.ts)
 //   ASCRIVIA_SCHEDULER    "off": no background work in this process
 //
 // Built for production by scripts/build-server.mjs into dist/server.mjs; `npm run dev` runs this file.
@@ -30,8 +27,7 @@ import { createPostgresDb } from "./lib/cloud/postgres-db"
 import { closeSharedSql, sharedSql } from "./lib/server/postgres"
 import { describeRecovery } from "./lib/server/recovery"
 import { setRoomRegistry } from "./lib/server/room-registry"
-import { announceSetup } from "./lib/server/setup-code"
-import { anonKey, AUTH_PREFIX, authServiceUrl, collabTicketSecret, getAuthAdmin, platformOf, serverSigningSecret } from "./lib/server/stack"
+import { anonKey, AUTH_PREFIX, authServiceUrl, collabTicketSecret, platformOf, serverSigningSecret } from "./lib/server/stack"
 import { setStartup, startup } from "./lib/server/startup"
 import { siteUrl } from "./lib/site-address"
 import { authGateway } from "./server/auth-gateway"
@@ -143,17 +139,6 @@ async function main() {
     void describeRecovery(createPostgresDb(sharedSql()))
       .then((line) => line && console.log(line))
       .catch(() => undefined)
-    // A circle with no owner yet: one line with the link to set it up, setup code and all, for whoever
-    // can read the log (the same people who can see the project's variables). Nothing once it has one.
-    void announceSetup({
-      base: siteUrl() || `http://localhost:${port}`,
-      // The same look at the sign-in service that /api/setup takes.
-      hasAccount: async () => {
-        const { data, error } = await getAuthAdmin().auth.admin.listUsers({ page: 1, perPage: 1 })
-        if (error) throw error
-        return data.users.length > 0
-      },
-    })
     const secret = serverSigningSecret()
     if (process.env.ASCRIVIA_SCHEDULER === "off" || !secret) {
       console.log("Background work: off in this process.")

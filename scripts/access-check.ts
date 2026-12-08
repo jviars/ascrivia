@@ -1,5 +1,5 @@
 // Checks getting into a circle without email: setting it up (the first owner, a second refused, two at
-// once, and the setup code that stops a stranger getting there first), joining from an invite link (valid, expired, used up, taken back, already signed in), which
+// once), joining from an invite link (valid, expired, used up, taken back, already signed in), which
 // accounts may get a profile, the owner's spare keys (format, one use each, compared in constant time),
 // the server's recovery code (once, within an hour), reset links (and that asking for one says nothing
 // about who has an account), who may make a reset link for whom, and changing an email address. Runs
@@ -8,10 +8,7 @@
 
 import assert from "node:assert/strict"
 import crypto, { createHmac } from "node:crypto"
-import { readdirSync, readFileSync } from "node:fs"
 import { syncBuiltinESMExports } from "node:module"
-import { join, relative, sep } from "node:path"
-import { fileURLToPath } from "node:url"
 import { createMemoryDb, type CloudDb } from "../lib/cloud/local-db"
 import { CommunityError } from "../lib/community/api"
 import { inviteProblem } from "../lib/community/forum-setup"
@@ -21,16 +18,13 @@ import { canMakeResetLink, SITE_ROLES } from "../lib/community/site"
 import type { Group, GroupInvite, SiteRoleRecord, SiteSettings, User } from "../lib/community/types"
 import { changeEmail, isOwner, makeSpareKeys, siteRoleOf } from "../lib/server/account-changes"
 import { normalizeEmail, recoveryLink, type AuthAdmin } from "../lib/server/auth-users"
-import { createOwner, isMemberMark, joinCircle, MEMBER_MARK, SETUP_CODE_MISSING, SETUP_CODE_WRONG, type SetupDeps } from "../lib/server/circle-access"
+import { createOwner, isMemberMark, joinCircle, MEMBER_MARK, type AccessDeps } from "../lib/server/circle-access"
 import { createAccountService, dispatchCloudCall, NOT_IN_CIRCLE } from "../lib/server/cloud-dispatch"
 import { MIN_RECOVERY_CODE, RECOVERY_FAILED, RECOVERY_WINDOW_MS, recoverAccount, recoverySetting, safeEqual } from "../lib/server/recovery"
 import { requestResetLink } from "../lib/server/reset-links"
-import { announceSetup, derivedSetupCode, formatSetupCode, normalizeSetupCode, SETUP_CODE_ALPHABET, setupCode, setupCodeMatches, setupCodeSource, setupLink } from "../lib/server/setup-code"
 import { newSpareKeys, normalizeSpareKey, replaceSpareKeys, SPARE_KEY_COUNT, spareKeyHash, spareKeysLeft, spendSpareKey, type SpareKeysRecord } from "../lib/server/spare-keys"
 import { deriveSecret, verifyAccessToken } from "../lib/server/stack"
 import { TERMS_VERSION } from "../lib/terms"
-import { codeFromHash, codeHelpFor } from "../components/setup/setup-code"
-import { derivedSetupCode as scriptDerivedCode, setupCodeFor } from "./setup-code.mjs"
 
 const results: { name: string; error?: string }[] = []
 
@@ -120,15 +114,11 @@ function fakeAuth() {
 const world = () => {
   const db = createMemoryDb()
   const auth = fakeAuth()
-  const deps: SetupDeps = { db, admin: auth.admin, secret: SECRET, setupCode: SETUP_CODE }
+  const deps: AccessDeps = { db, admin: auth.admin, secret: SECRET }
   return { db, auth, deps }
 }
 
-// The circle's setup code in these checks, with a 0 and a 1 in it to read back as O, I and L.
-const SETUP_CODE = "7K0M-PQ1X-9DRF"
-
 const SETUP = {
-  setupCode: SETUP_CODE,
   circleName: "The Tuesday Writers",
   displayName: "Mara Vale",
   handle: "mara_vale",
@@ -232,192 +222,6 @@ async function main() {
     expectRefused(await createOwner(deps, { ...SETUP, termsVersion: undefined }), 400, /Terms/)
     expectRefused(await createOwner(deps, { ...SETUP, termsVersion: "2020-01-01" }), 409, /changed/)
     assert.equal(auth.users.length, 0, "nothing was made")
-  })
-
-  /* ---------- the setup code: only the person who put the circle online can set it up ----- */
-
-  await test("setting up without the setup code, or with a wrong one, is refused with a plain 403 and makes nothing", async () => {
-    const { db, auth, deps } = world()
-    expectRefused(await createOwner(deps, { ...SETUP, setupCode: undefined }), 403, /Enter the setup code/)
-    expectRefused(await createOwner(deps, null), 403, /Enter the setup code/)
-    expectRefused(await createOwner(deps, { ...SETUP, setupCode: "" }), 403, /Enter the setup code/)
-    expectRefused(await createOwner(deps, { ...SETUP, setupCode: "  - - " }), 403, /Enter the setup code/)
-    for (const wrong of ["7K0M-PQ1X-9DRG", "7K0M-PQ1X-9DR", "7K0M-PQ1X-9DRF-0", "AAAA-AAAA-AAAA", "0000", SETUP_CODE.slice(0, 9)]) {
-      expectRefused(await createOwner(deps, { ...SETUP, setupCode: wrong }), 403, /That setup code isn’t right\. Check it and try again\./)
-    }
-    // Not a string at all.
-    for (const odd of [123456789012, [SETUP_CODE], { code: SETUP_CODE }, true]) expectRefused(await createOwner(deps, { ...SETUP, setupCode: odd }), 403)
-    assert.equal(auth.users.length, 0, "no account")
-    assert.equal(await db.count("siteRoles", { role: "owner" }), 0, "no owner")
-    // The words don't give the code away, and the code gets in before anything else is looked at.
-    for (const message of [SETUP_CODE_MISSING, SETUP_CODE_WRONG]) assert.ok(!message.includes(SETUP_CODE) && !message.includes("7K0M"))
-    expectRefused(await createOwner(deps, { ...SETUP, setupCode: "wrong", circleName: "A", handle: "ab", email: "nope" }), 403, /setup code/)
-    // A wrong code says the same about a circle that already has an owner, so it tells a stranger nothing.
-    assert.ok((await createOwner(deps, SETUP)).ok)
-    expectRefused(await createOwner(deps, { ...SETUP, setupCode: "wrong", email: "someone@example.com", handle: "someone_else" }), 403, /That setup code isn’t right/)
-    expectRefused(await createOwner(deps, { ...SETUP, email: "someone@example.com", handle: "someone_else" }), 409, /already set up/)
-  })
-
-  await test("the right setup code works however it's typed: with dashes, in lowercase, with spaces, or with O for 0 and I or L for 1", async () => {
-    for (const typed of [SETUP_CODE, "7k0m-pq1x-9drf", "7K0MPQ1X9DRF", " 7k0m pq1x 9drf ", "7K-0M-PQ-1X-9D-RF", "7KOM-PQIX-9DRF", "7kom-pqlx-9drf", "7K0M–PQ1X–9DRF"]) {
-      const { auth, deps } = world()
-      const made = await createOwner(deps, { ...SETUP, setupCode: typed })
-      assert.ok(made.ok, `"${typed}": ${made.ok ? "" : made.message}`)
-      assert.equal(auth.users.length, 1)
-    }
-  })
-
-  await test("a circle with no setup code can't be set up by anyone, even with an empty one", async () => {
-    const { auth, deps } = world()
-    for (const typed of ["", " ", SETUP_CODE]) expectRefused(await createOwner({ ...deps, setupCode: "" }, { ...SETUP, setupCode: typed }), 403)
-    assert.equal(auth.users.length, 0)
-  })
-
-  await test("a setup code is twelve characters of Crockford's base32 shown as XXXX-XXXX-XXXX, the same every time for the same JWT_SECRET", () => {
-    const secret = "super-secret-jwt-token-with-at-least-32-characters-long"
-    const code = derivedSetupCode(secret)
-    assert.match(code, /^[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}$/)
-    assert.equal(derivedSetupCode(secret), code)
-    assert.notEqual(derivedSetupCode(`${secret}!`), code)
-    assert.equal(derivedSetupCode(""), "", "no JWT_SECRET, no code")
-    // Its own label: nothing else derived from JWT_SECRET is, or contains, the code.
-    for (const label of ["spare-keys", "signing", "collab"]) assert.ok(!deriveSecret(label, secret).toUpperCase().includes(normalizeSetupCode(code)))
-    // Spread over the whole alphabet, not leaning on any of it: 400 secrets give 4,800 characters.
-    const seen = new Set<string>()
-    for (let n = 0; n < 400; n += 1) for (const char of normalizeSetupCode(derivedSetupCode(`secret-${n}`))) seen.add(char)
-    assert.equal(seen.size, SETUP_CODE_ALPHABET.length)
-    assert.equal(formatSetupCode("7k0mpq1x9drf"), "7K0M-PQ1X-9DRF")
-    assert.equal(formatSetupCode("7KOM PQIX 9DRF"), "7K0M-PQ1X-9DRF")
-    assert.equal(normalizeSetupCode(" 7kom-pqlx-9drf "), "7K0MPQ1X9DRF")
-  })
-
-  await test("the code comes from ASCRIVIA_SETUP_CODE when it's set, otherwise from JWT_SECRET, and the variable wins", () => {
-    const JWT_SECRET = "super-secret-jwt-token-with-at-least-32-characters-long"
-    assert.deepEqual(setupCode({ JWT_SECRET }), { code: derivedSetupCode(JWT_SECRET), source: "derived" })
-    assert.deepEqual(setupCode({ JWT_SECRET, ASCRIVIA_SETUP_CODE: "" }), { code: derivedSetupCode(JWT_SECRET), source: "derived" })
-    // What Railway's template makes: twelve characters from the alphabet. It is used as it is, in groups of four.
-    assert.deepEqual(setupCode({ JWT_SECRET, ASCRIVIA_SETUP_CODE: "7K0MPQ1X9DRF" }), { code: "7K0M-PQ1X-9DRF", source: "variable" })
-    assert.deepEqual(setupCode({ ASCRIVIA_SETUP_CODE: " 7k0m-pq1x-9drf " }), { code: "7K0M-PQ1X-9DRF", source: "variable" }, "a variable needs no JWT_SECRET")
-    assert.equal(setupCodeSource({ JWT_SECRET, ASCRIVIA_SETUP_CODE: "7K0MPQ1X9DRF" }), "variable")
-    assert.equal(setupCodeSource({ JWT_SECRET }), "derived")
-    assert.equal(setupCodeSource({}), null)
-    // Too short to be worth having: the derived one is used, so a stray value never leaves a circle open.
-    assert.equal(setupCode({ JWT_SECRET, ASCRIVIA_SETUP_CODE: "1234" })?.source, "derived")
-    assert.equal(setupCode({ ASCRIVIA_SETUP_CODE: "1234" }), null)
-    // The variable's code works at the door and the derived one doesn't.
-    const env = { JWT_SECRET, ASCRIVIA_SETUP_CODE: "7K0MPQ1X9DRF" }
-    assert.ok(setupCodeMatches("7k0m pq1x 9drf", setupCode(env)!.code))
-    assert.ok(!setupCodeMatches(derivedSetupCode(JWT_SECRET), setupCode(env)!.code))
-  })
-
-  await test("the setup code is compared in constant time, and nothing matches an empty one", () => {
-    const real = crypto.timingSafeEqual
-    let calls = 0
-    crypto.timingSafeEqual = ((a: NodeJS.ArrayBufferView, b: NodeJS.ArrayBufferView) => {
-      calls += 1
-      return real(a, b)
-    }) as typeof crypto.timingSafeEqual
-    syncBuiltinESMExports()
-    try {
-      for (const typed of [SETUP_CODE, "7K0M-PQ1X-9DRG", "x", "", "a much longer thing than a code could ever be"]) {
-        calls = 0
-        setupCodeMatches(typed, SETUP_CODE)
-        assert.equal(calls, 1, `"${typed}" is compared by the same call`)
-      }
-    } finally {
-      crypto.timingSafeEqual = real
-      syncBuiltinESMExports()
-    }
-    assert.ok(setupCodeMatches(SETUP_CODE, SETUP_CODE) && !setupCodeMatches(SETUP_CODE, ""), "an empty code opens nothing")
-    assert.ok(!setupCodeMatches("", "") && !setupCodeMatches(undefined, SETUP_CODE) && !setupCodeMatches(null, SETUP_CODE))
-  })
-
-  await test("npm run instance works out the same setup code as the server, from the same JWT_SECRET or variable", () => {
-    for (const secret of ["super-secret-jwt-token-with-at-least-32-characters-long", crypto.randomBytes(32).toString("hex"), crypto.randomBytes(32).toString("hex"), "short"]) {
-      assert.equal(scriptDerivedCode(secret), derivedSetupCode(secret))
-      assert.equal(setupCodeFor({ JWT_SECRET: secret }), setupCode({ JWT_SECRET: secret })?.code)
-      assert.equal(setupCodeFor({ JWT_SECRET: secret, ASCRIVIA_SETUP_CODE: "7k0m-pq1x-9drf" }), setupCode({ JWT_SECRET: secret, ASCRIVIA_SETUP_CODE: "7k0m-pq1x-9drf" })?.code)
-      assert.equal(setupCodeFor({ JWT_SECRET: secret, ASCRIVIA_SETUP_CODE: "12" }), setupCode({ JWT_SECRET: secret, ASCRIVIA_SETUP_CODE: "12" })?.code)
-    }
-    assert.equal(setupCodeFor({}), "", "the script has no code to print without a JWT_SECRET")
-    assert.equal(scriptDerivedCode(""), "")
-  })
-
-  await test("a circle with no owner prints one line at startup with the setup link, and never once it has an account", async () => {
-    const JWT_SECRET = "super-secret-jwt-token-with-at-least-32-characters-long"
-    const code = derivedSetupCode(JWT_SECRET)
-    const run = async (hasAccount: () => Promise<boolean>, env: Record<string, string | undefined> = { JWT_SECRET }, base = "https://our-circle.up.railway.app/") => {
-      const lines: string[] = []
-      await announceSetup({ hasAccount, base, env, log: (line) => lines.push(line), tries: 3, waitMs: 1 })
-      return lines
-    }
-    assert.deepEqual(await run(async () => false), [`This circle has no owner yet. Set it up at https://our-circle.up.railway.app/setup#code=${code}`])
-    assert.deepEqual(await run(async () => false, { JWT_SECRET, ASCRIVIA_SETUP_CODE: "7K0MPQ1X9DRF" }), ["This circle has no owner yet. Set it up at https://our-circle.up.railway.app/setup#code=7K0M-PQ1X-9DRF"])
-    assert.deepEqual(await run(async () => true), [], "an owner exists, so nothing is said")
-    assert.deepEqual(await run(async () => false, {}), [], "no code, nothing to show")
-    // The sign-in service still settling: asked again, then the line (or nothing, if there's an account by then).
-    let asks = 0
-    const settling = await run(async () => {
-      asks += 1
-      if (asks < 3) throw new Error("not yet")
-      return false
-    })
-    assert.equal(asks, 3)
-    assert.equal(settling.length, 1)
-    assert.match(settling[0], /^This circle has no owner yet\. Set it up at /)
-    asks = 0
-    assert.deepEqual(await run(async () => { asks += 1; if (asks < 2) throw new Error("not yet"); return true }), [])
-    // Never answering: no link, and no code in what's said.
-    const silent = await run(async () => { throw new Error("down") })
-    assert.equal(silent.length, 1)
-    assert.ok(!silent[0].includes(code) && !/code=/.test(silent[0]))
-    // A variable that's too short is said so, and the derived code is what the link carries.
-    const short = await run(async () => false, { JWT_SECRET, ASCRIVIA_SETUP_CODE: "1234" })
-    assert.equal(short.length, 2)
-    assert.match(short[0], /ASCRIVIA_SETUP_CODE needs at least 8/)
-    assert.ok(short[1].endsWith(`#code=${code}`))
-    assert.equal(setupLink("https://x.example///", "AAAA"), "https://x.example/setup#code=AAAA")
-  })
-
-  await test("the setup page takes the code out of a link's # part, and shows help that fits where the circle runs", () => {
-    assert.equal(codeFromHash("#code=7K0M-PQ1X-9DRF"), "7K0M-PQ1X-9DRF")
-    assert.equal(codeFromHash("code=7K0M-PQ1X-9DRF"), "7K0M-PQ1X-9DRF")
-    assert.equal(codeFromHash("#utm=a&code=ABCD"), "ABCD")
-    assert.equal(codeFromHash("#code=%207k0m%20"), "7k0m")
-    for (const none of ["", "#", "#code=", "#code=%20", "#other=1", `#code=${"A".repeat(65)}`]) assert.equal(codeFromHash(none), null, none)
-    assert.equal(codeHelpFor({ platform: "railway", codeSource: "variable" }), "railway-variable")
-    assert.equal(codeHelpFor({ platform: "railway", codeSource: "derived" }), "railway-derived", "an older template has no variable")
-    assert.equal(codeHelpFor({ platform: "railway", codeSource: null }), "railway-derived")
-    assert.equal(codeHelpFor({ platform: "compose", codeSource: "derived" }), "compose")
-    assert.equal(codeHelpFor({ platform: "compose", codeSource: "variable" }), "compose")
-    assert.equal(codeHelpFor({ platform: "server", codeSource: "derived" }), "other")
-  })
-
-  await test("no route gives the setup code out: only the two setup routes touch it, and they use it only to check or to say where it comes from", () => {
-    const root = fileURLToPath(new URL("..", import.meta.url))
-    const routes: string[] = []
-    const walk = (dir: string) => {
-      for (const entry of readdirSync(dir, { withFileTypes: true })) {
-        const path = join(dir, entry.name)
-        if (entry.isDirectory()) walk(path)
-        else if (/^route\.tsx?$/.test(entry.name)) routes.push(path)
-      }
-    }
-    walk(join(root, "app"))
-    assert.ok(routes.length > 20)
-    const touching = routes.filter((path) => /setup-code|setupCode|ASCRIVIA_SETUP_CODE/.test(readFileSync(path, "utf8"))).map((path) => relative(root, path).split(sep).join("/"))
-    assert.deepEqual(touching.sort(), ["app/api/setup/owner/route.ts", "app/api/setup/route.ts"])
-    const status = readFileSync(join(root, "app/api/setup/route.ts"), "utf8")
-    assert.match(status, /import \{ setupCodeSource \} from "@\/lib\/server\/setup-code"/, "it can only say where the code comes from")
-    assert.ok(!/setupCode\(/.test(status))
-    const owner = readFileSync(join(root, "app/api/setup/owner/route.ts"), "utf8")
-    assert.equal(owner.match(/setupCode\(\)/g)?.length, 1, "the owner route reads the code once, to hand it to the check")
-    assert.ok(!/reply\([^)]*setupCode/.test(owner))
-    // Nothing else shown to the browser mentions it: the page's strings only ever say where to look.
-    for (const path of ["lib/server/circle-access.ts", "lib/server/setup-code.ts"]) {
-      const source = readFileSync(join(root, path), "utf8")
-      assert.ok(!/(Error|refuse)\([^)]*\$\{[^}]*(setupCode|expected|wanted)/.test(source), `${path} puts the code in no message`)
-    }
   })
 
   await test("if the rest of setup fails, the account is taken back and setup can be tried again", async () => {

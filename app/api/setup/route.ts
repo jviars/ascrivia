@@ -8,12 +8,8 @@
 //               database or sign-in isn't answering), migration_failed (see migration)
 //   migration   what went wrong updating the database, when it did
 //   needsOwner  nobody has an account yet: the first person to open the circle sets it up
-//   codeSource  where the setup code that takes comes from, so the page can say where to find it:
-//               "variable" (ASCRIVIA_SETUP_CODE) or "derived" (from JWT_SECRET, shown in the log).
-//               Never the code itself.
 
 import { lastSetupCheck, rememberSetupCheck, startup, type MigrationProblem } from "@/lib/server/startup"
-import { setupCodeSource } from "@/lib/server/setup-code"
 import { authServiceUrl, getAuthAdmin, platformOf } from "@/lib/server/stack"
 
 export const dynamic = "force-dynamic"
@@ -70,7 +66,7 @@ export async function GET() {
   const ready = database === "ok"
   const needsOwner = ready && !anyAccount
   return Response.json(
-    { ready, platform: platformOf(), database, migration, needsOwner, codeSource: needsOwner ? setupCodeSource() : null },
+    { ready, platform: platformOf(), database, migration, needsOwner },
     { headers: { "cache-control": "no-store" } },
   )
 }

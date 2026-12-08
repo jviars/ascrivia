@@ -13,11 +13,7 @@
  * first deploy finishes, or redeploy auth afterwards, since the sign-in service reads the circle's
  * address once, as it starts. The two secrets are kept with preserve(): set them once in the dashboard
  * (64 hex characters for JWT_SECRET, 32 for POSTGRES_PASSWORD, say from `openssl rand -hex 32`); the
- * template generates them with ${{secret(...)}}. ASCRIVIA_SETUP_CODE (the code that sets up a new
- * circle) is kept the same way: set it once (twelve characters from 0123456789ABCDEFGHJKMNPQRSTVWXYZ,
- * which the template makes with ${{secret(12, "0123456789ABCDEFGHJKMNPQRSTVWXYZ")}}), or leave it unset
- * and the circle makes its setup code from JWT_SECRET. Either way the ascrivia service's Deploy Logs
- * show the setup link while the circle has no owner.
+ * template generates them with ${{secret(...)}}.
  *
  * Only ascrivia is public. It forwards /auth/v1 to auth over the private network (server.ts), and
  * talks to db directly.
@@ -91,8 +87,6 @@ export default defineRailway(() => {
       APP_URL: "https://${{RAILWAY_PUBLIC_DOMAIN}}",
       // The one secret: the keys, sign-in checks and every other signing secret come from it.
       JWT_SECRET: preserve(),
-      // The code that sets up a new circle, so a stranger who finds its address first can't claim it.
-      ASCRIVIA_SETUP_CODE: preserve(),
       DATABASE_URL: `postgres://postgres:${dbPassword}@${dbHost}:5432/postgres`,
       SUPABASE_AUTH_URL: "http://${{auth.RAILWAY_PRIVATE_DOMAIN}}:9999",
       // The same as healthcheckTimeout, as the template has to say it (its editor has no timeout field).

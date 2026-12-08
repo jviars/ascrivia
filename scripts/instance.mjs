@@ -10,17 +10,12 @@
 // that file: the database and every sign-in depend on them. The circle is at http://localhost:8080, on
 // this computer alone; ASCRIVIA_PORT and APP_URL in .env.instance (or the environment, the first time)
 // change that. (From Crewtavo's scripts/instance.mjs.)
-//
-// A circle with no owner yet also needs its setup code to be set up (lib/server/setup-code.ts), so
-// when it's ready and waiting for one, this prints the setup link with the code in it. The server never
-// gives the code out, so it's worked out here from .env.instance, the way the server does.
 
 import { spawnSync } from "node:child_process"
 import { randomBytes } from "node:crypto"
 import { existsSync, readFileSync, writeFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
-import { setupCodeFor } from "./setup-code.mjs"
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..")
 const envFile = join(root, ".env.instance")
@@ -55,12 +50,10 @@ if (!existsSync(envFile)) {
       `APP_URL=${process.env.APP_URL || `http://localhost:${port}`}`,
       `ASCRIVIA_PORT=${port}`,
       "",
-      "# Optional (see .env.example): email through Resend, a way back in, and a setup code of your own",
-      "# (without one, the setup code is made from JWT_SECRET).",
+      "# Optional (see .env.example): email through Resend, and a way back in.",
       "# RESEND_API_KEY=",
       "# EMAIL_FROM=",
       "# ASCRIVIA_ADMIN_IDS=",
-      "# ASCRIVIA_SETUP_CODE=",
       "",
     ].join("\n"),
     { mode: 0o600 },
@@ -132,10 +125,7 @@ for (;;) {
 const setup = (await ask("/api/setup")).body
 console.log(`\nYour circle is running at ${address}`)
 if (setup?.ready && setup.needsOwner) {
-  // The container reads ASCRIVIA_SETUP_CODE from .env.instance only (compose passes it no other way); JWT_SECRET it takes as compose does.
-  const code = setupCodeFor({ ASCRIVIA_SETUP_CODE: file.ASCRIVIA_SETUP_CODE, JWT_SECRET: setting("JWT_SECRET") })
   console.log("Next: open this link, name your circle and make your account. Then invite your friends from Settings.")
-  console.log(`\n  ${address.replace(/\/+$/, "")}/setup${code ? `#code=${code}` : ""}\n`)
-  if (code) console.log("The link has your setup code in it. It makes sure only you can set up this circle. Run npm run instance again to see it again.")
+  console.log(`\n  ${address.replace(/\/+$/, "")}/setup\n`)
 } else if (!setup?.ready) console.log("It isn't ready yet: open it to see what's wrong and what to do, or see npm run instance -- logs.")
 console.log("Stop it with npm run instance -- stop; everything written is kept.")

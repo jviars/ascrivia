@@ -1,13 +1,10 @@
 // The first person to open a new circle sets it up: POST /api/setup/owner makes the owner's account,
 // names the circle and answers with the owner's eight spare keys, shown once (lib/server/circle-access.ts).
-// Only works while nobody has an account, and only with the circle's setup code (lib/server/setup-code.ts),
-// so a stranger who finds a new circle's address first can't claim it. Public, so it's limited by visitor:
-// tries with a wrong code count, so the code can't be guessed.
+// Only works while nobody has an account. Public, so it's limited by visitor.
 
 import { createOwner } from "@/lib/server/circle-access"
 import { accessDeps, BAD_REQUEST, HOUR, notReady, readBody, refuse, reply, STARTING, TOO_MANY } from "@/lib/server/access-routes"
 import { slidingWindow, visitorAddress } from "@/lib/server/rate-limit"
-import { setupCode } from "@/lib/server/setup-code"
 import { forgetSetupCheck } from "@/lib/server/startup"
 
 const perVisitor = slidingWindow(10, HOUR)
@@ -19,7 +16,7 @@ export async function POST(request: Request) {
   const waiting = notReady()
   if (waiting) return waiting
   try {
-    const made = await createOwner({ ...accessDeps(), setupCode: setupCode()?.code ?? "" }, body)
+    const made = await createOwner(accessDeps(), body)
     if (!made.ok) return refuse(made.status, made.message)
     // The circle has an owner now, so the setup page's next look shouldn't say it needs one.
     forgetSetupCheck()

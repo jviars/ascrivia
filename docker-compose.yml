@@ -82,9 +82,7 @@ services:
     # believes X-Forwarded-For only from Docker's network and this machine (server/visitor.ts).
     ports:
       - "${ASCRIVIA_BIND:-127.0.0.1}:${ASCRIVIA_PORT:-8080}:8080"
-    # Optional settings (email through Resend, a way back in, a setup code of your own): add them to
-    # .env.instance. Without ASCRIVIA_SETUP_CODE, the setup code is made from JWT_SECRET, and
-    # npm run instance prints the setup link with it (scripts/setup-code.mjs).
+    # Optional settings (email through Resend, a way back in): add them to .env.instance.
     env_file:
       - path: .env.instance
         required: false

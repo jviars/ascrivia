@@ -5,15 +5,13 @@ import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { OpeningScreen } from "@/components/account/opening-screen"
 import { FormError, HandleField, PasswordField, useHandle } from "@/components/auth/auth-fields"
-import { SetupCodeField } from "@/components/setup/setup-code-field"
 import { SetupProblem } from "@/components/setup/setup-problem"
 import { SpareKeysSheet } from "@/components/setup/spare-keys-sheet"
-import { useLinkedCode } from "@/components/setup/use-linked-code"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { useSetupStatus, type SetupStatus } from "@/hooks/use-setup-status"
+import { useSetupStatus } from "@/hooks/use-setup-status"
 import { MIN_PASSWORD } from "@/lib/auth/password"
 import { setUpCircle } from "@/lib/auth/circle-access"
 import { getAuth } from "@/lib/cloud/client"
@@ -27,11 +25,8 @@ interface Created {
   password: string
 }
 
-type LinkedCode = ReturnType<typeof useLinkedCode>
-
-// Set up your circle: the first person to open a new circle names it and makes the owner's account, with
-// the circle's setup code (from the link they opened, or typed) to show they're the one who put it online.
-function OwnerForm({ status, linked, onCreated, onTaken }: { status: SetupStatus; linked: LinkedCode; onCreated: (created: Created) => void; onTaken: () => void }) {
+// Set up your circle: the first person to open a new circle names it and makes the owner's account.
+function OwnerForm({ onCreated, onTaken }: { onCreated: (created: Created) => void; onTaken: () => void }) {
   const [circleName, setCircleName] = useState("")
   const [displayName, setDisplayName] = useState("")
   const handleState = useHandle(displayName)
@@ -55,15 +50,11 @@ function OwnerForm({ status, linked, onCreated, onTaken }: { status: SetupStatus
         email: email.trim(),
         password,
         termsVersion: TERMS_VERSION,
-        setupCode: linked.code,
       })
-      linked.forget()
       onCreated({ keys: made.spareKeys, circleName: name, email: email.trim(), password })
     } catch (caught) {
       const message = caught instanceof Error ? caught.message : "Couldn't set up your circle. Try again."
       setError(message)
-      // A code that didn't work, even one from the link, is the person's to look at and fix.
-      if (/setup code/i.test(message)) linked.edit()
       // Someone else got there first: this circle has an owner now, so the page moves on.
       if (/already set up|someone else/i.test(message)) onTaken()
       setBusy(false)
@@ -76,7 +67,6 @@ function OwnerForm({ status, linked, onCreated, onTaken }: { status: SetupStatus
       <p className="mt-1 text-muted-foreground">You’re the first one here, so you’ll be the circle’s owner. Name it and add yourself, then invite the friends you write with.</p>
 
       <form className="mt-6 space-y-4" onSubmit={(event) => void submit(event)}>
-        <SetupCodeField value={linked.code} onChange={linked.setCode} linked={linked.fromLink} onEdit={linked.edit} status={status} />
         <div className="space-y-1.5">
           <Label htmlFor="setup-circle">Circle name</Label>
           <Input
@@ -127,7 +117,7 @@ function OwnerForm({ status, linked, onCreated, onTaken }: { status: SetupStatus
           type="submit"
           size="lg"
           className="w-full"
-          disabled={busy || !agreed || !linked.code.trim() || !cleanCircleName(circleName) || !displayName.trim() || Boolean(handleIssue) || !handleState.handle || !email.trim() || password.length < MIN_PASSWORD}
+          disabled={busy || !agreed || !cleanCircleName(circleName) || !displayName.trim() || Boolean(handleIssue) || !handleState.handle || !email.trim() || password.length < MIN_PASSWORD}
         >
           {busy ? "Setting up your circle…" : "Create my circle"}
         </Button>
@@ -139,8 +129,6 @@ function OwnerForm({ status, linked, onCreated, onTaken }: { status: SetupStatus
 export default function SetupPage() {
   const router = useRouter()
   const { status, loading, checking, check } = useSetupStatus()
-  // The code from the link the page was opened with (taken out of the address at once, see the hook).
-  const linked = useLinkedCode()
   // Once the owner is made the circle has an account, so the next check says nobody needs to set up:
   // the keys screen stays until the owner is signed in.
   const [created, setCreated] = useState<Created | null>(null)
@@ -181,5 +169,5 @@ export default function SetupPage() {
   if (!status) return <OpeningScreen error="Couldn't reach Ascrivia. Check your connection and try again." />
   if (!status.ready) return <SetupProblem status={status} onCheck={check} checking={checking} />
   if (alreadySetUp) return null
-  return <OwnerForm status={status} linked={linked} onCreated={setCreated} onTaken={check} />
+  return <OwnerForm onCreated={setCreated} onTaken={check} />
 }

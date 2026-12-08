@@ -4,6 +4,9 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Changed
+- Setting up a new circle no longer asks for a setup code: the first person to open it sets it up, so open your circle's address as soon as it's running. `ASCRIVIA_SETUP_CODE` does nothing now and can be deleted.
+
 ## [0.1.2] - 2026-12-07
 
 ### Added
