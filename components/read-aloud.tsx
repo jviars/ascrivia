@@ -240,13 +240,13 @@ export function ReadAloudControl({ editor, className }: { editor: Editor | null;
         </p>
         {speech.note ? <p className="mt-1 text-center text-[11.5px] text-muted-foreground">{speech.note}</p> : null}
         <div className="mt-2 grid grid-cols-[1fr_auto] gap-2">
-          <Select value={speech.voiceId || "default"} onValueChange={(value) => speech.setVoiceId(value === "default" ? "" : value)}>
+          <Select value={speech.voiceId} onValueChange={speech.setVoiceId}>
             <SelectTrigger className="h-9 text-xs" aria-label="Voice">
               <SelectValue placeholder="Voice" />
             </SelectTrigger>
             <SelectContent className="max-h-72">
               {speech.voices.map((voice) => (
-                <SelectItem key={voice.id || "default"} value={voice.id || "default"}>
+                <SelectItem key={voice.id} value={voice.id}>
                   {voice.label}
                 </SelectItem>
               ))}
@@ -265,7 +265,7 @@ export function ReadAloudControl({ editor, className }: { editor: Editor | null;
             </SelectContent>
           </Select>
         </div>
-        <p className="mt-2 text-[11px] text-muted-foreground">Every voice here reads on this device. A new voice starts with the next sentence.</p>
+        <p className="mt-2 text-[11px] text-muted-foreground">The voice reads on this device. A new voice starts with the next sentence.</p>
       </PopoverContent>
     </Popover>
   )

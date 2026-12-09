@@ -2,8 +2,8 @@
 // makes each sentence's sound on this device, started the first time a sentence is asked for.
 
 export const PARADEE_VOICES = [
-  { id: "paradee:af_heart", voice: "af_heart", label: "Paradee, female" },
-  { id: "paradee:am_puck", voice: "am_puck", label: "Paradee, male" },
+  { id: "paradee:af_heart", voice: "af_heart", label: "Female" },
+  { id: "paradee:am_puck", voice: "am_puck", label: "Male" },
 ] as const
 
 export type ParadeeVoiceId = (typeof PARADEE_VOICES)[number]["id"]

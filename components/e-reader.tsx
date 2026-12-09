@@ -962,7 +962,7 @@ export function EReader(props: EReaderProps) {
               <span>Voice</span>
               <select value={speech.voiceId} onChange={(event) => speech.setVoiceId(event.target.value)}>
                 {speech.voices.map((voice) => (
-                  <option key={voice.id || "default"} value={voice.id}>
+                  <option key={voice.id} value={voice.id}>
                     {voice.label}
                   </option>
                 ))}
