@@ -3373,6 +3373,10 @@ button.e-reader-float-place:hover {
   color: var(--reader-muted);
 }
 
+.e-reader-listen-options .e-reader-listen-sleep {
+  grid-column: 1 / -1;
+}
+
 .e-reader-listen-options select {
   min-width: 0;
   border: 1px solid var(--reader-line);

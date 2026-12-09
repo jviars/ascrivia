@@ -10,7 +10,7 @@ import { cn } from "@/lib/utils"
 import type { QuillProject } from "@/lib/project-types"
 import { remotePlace, type LibraryPlace } from "@/components/library/use-library-place"
 import { RATES, useSpeech } from "@/components/read-aloud-speech"
-import { lightSentence, pageOf, pageSentences } from "@/components/reader/listen"
+import { lightSentence, pageOf, pageSentences, resumeAt } from "@/components/reader/listen"
 import { startTurn, turnPage, type PageTurn } from "@/components/reader/page-turn"
 import { ThemeRow } from "@/components/reader/theme-row"
 import {
@@ -72,6 +72,17 @@ const REACTIONS: { kind: ReactionKind; label: string; icon: LucideIcon }[] = [
 ]
 
 type ReaderPanel = "toc" | "appearance" | "notes" | "search" | "listen" | null
+
+// Listen's sleep timer: off, at the end of the chapter, or after so many minutes.
+type SleepChoice = "off" | "chapter" | "15" | "30" | "45" | "60"
+const SLEEP_CHOICES: { id: SleepChoice; label: string }[] = [
+  { id: "off", label: "Off" },
+  { id: "chapter", label: "End of chapter" },
+  { id: "15", label: "15 minutes" },
+  { id: "30", label: "30 minutes" },
+  { id: "45", label: "45 minutes" },
+  { id: "60", label: "1 hour" },
+]
 
 const READER_FONT_TILES: { id: ReaderFont; label: string; className?: string }[] = [
   { id: "serif", label: "Serif" },
@@ -282,24 +293,34 @@ export function EReader(props: EReaderProps) {
     const local = loadReaderProgress(project)
     const remote = remotePlace(libraryRef.current?.entry, (value) =>
       typeof value.chapterId === "string" && typeof value.pageIndex === "number" && value.pageIndex >= 0
-        ? { chapterId: value.chapterId, pageIndex: Math.floor(value.pageIndex) }
+        ? {
+            chapterId: value.chapterId,
+            pageIndex: Math.floor(value.pageIndex),
+            ...(typeof value.sentence === "number" && value.sentence >= 0 ? { sentence: Math.floor(value.sentence) } : {}),
+          }
         : null,
     )
     const saved = remote && !(local?.at && local.at >= remote.at) ? remote : local
     if (!saved) return
     const index = book.chapters.findIndex((entry) => entry.id === saved.chapterId)
     if (index < 0) return
+    if (saved.sentence !== undefined) listenSpotRef.current = { chapterId: saved.chapterId, sentence: saved.sentence }
     setChapterIndex(index)
     setPageIndex(saved.pageIndex)
   }, [askingLibrary, book.chapters, project])
 
+  // The sentence Listen last read, kept with the page so it picks up there next time, on any device.
+  const listenSpotRef = useRef<{ chapterId: string; sentence: number } | null>(null)
+  const [listenSpoken, setListenSpoken] = useState(0)
   useEffect(() => {
     if (!chapter || !touchedRef.current) return
-    saveReaderProgress(project, { chapterId: chapter.id, pageIndex, at: new Date().toISOString() })
+    const spot = listenSpotRef.current
+    const place = { chapterId: chapter.id, pageIndex, ...(spot?.chapterId === chapter.id ? { sentence: spot.sentence } : {}) }
+    saveReaderProgress(project, { ...place, at: new Date().toISOString() })
     if (totalPages > 0) {
-      libraryRef.current?.report({ fraction: Math.min(1, (globalPage + 1) / totalPages), place: JSON.stringify({ chapterId: chapter.id, pageIndex }) })
+      libraryRef.current?.report({ fraction: Math.min(1, (globalPage + 1) / totalPages), place: JSON.stringify(place) })
     }
-  }, [chapter, globalPage, pageIndex, project, totalPages])
+  }, [chapter, globalPage, pageIndex, project, totalPages, listenSpoken])
 
   const onProgressRef = useRef(onProgress)
   onProgressRef.current = onProgress
@@ -605,8 +626,20 @@ export function EReader(props: EReaderProps) {
 
   // Listen: the book read aloud from the page the reader is on, a sentence at a time and lit as it's
   // read, turning the pages and going on into the next chapter. A page the reader turns to themselves
-  // while it reads is where it carries on from.
+  // while it reads is where it carries on from. Started again on the page where it stopped, it picks up
+  // at the sentence it stopped at. A sleep timer stops it after a while or at the end of the chapter,
+  // once the sentence being read is done.
   const speech = useSpeech()
+  const [sleep, setSleepState] = useState<SleepChoice>("off")
+  const [sleepAt, setSleepAt] = useState<number | null>(null)
+  const sleepRef = useRef<{ choice: SleepChoice; at: number | null }>({ choice: "off", at: null })
+  const setSleep = (choice: SleepChoice) => {
+    const at = choice === "off" || choice === "chapter" ? null : Date.now() + Number(choice) * 60_000
+    sleepRef.current = { choice, at }
+    setSleepState(choice)
+    setSleepAt(at)
+  }
+  const [resumesHere, setResumesHere] = useState(false)
   const { say, stop: silence } = speech
   const flowRef = useRef<HTMLDivElement>(null)
   const [listening, setListening] = useState<"idle" | "playing" | "paused">("idle")
@@ -644,11 +677,14 @@ export function EReader(props: EReaderProps) {
           const sentences = pageSentences(flow)
           if (index === null) {
             const page = placeRef.current.pageIndex
-            index = sentences.findIndex((sentence) => pageOf(sentence.range, flow) >= page)
-            if (index < 0) index = sentences.length
+            index = resumeAt(sentences, flow, page, book.chapters[placeRef.current.chapterIndex]?.id, listenSpotRef.current)
           }
           if (index >= sentences.length) {
-            // The chapter is read: on into the next, once it's on the page.
+            // The chapter is read: on into the next, once it's on the page, unless the sleep timer says stop.
+            if (sleepRef.current.choice === "chapter") {
+              setSleep("off")
+              return stopListening()
+            }
             const next = placeRef.current.chapterIndex + 1
             const nextChapter = book.chapters[next]
             if (!nextChapter) return stopListening()
@@ -670,6 +706,10 @@ export function EReader(props: EReaderProps) {
             setPageIndex(page)
           }
           sentenceRef.current = index
+          const chapterId = book.chapters[placeRef.current.chapterIndex]?.id
+          if (chapterId) listenSpotRef.current = { chapterId, sentence: index }
+          touchedRef.current = true
+          setListenSpoken((count) => count + 1)
           lightSentence(sentence.range)
           setListenPlace({ index: index + 1, count: sentences.length })
           const done = await say(
@@ -679,6 +719,14 @@ export function EReader(props: EReaderProps) {
           if (run !== listenRunRef.current) return
           if (!done) return stopListening()
           index += 1
+          const { at } = sleepRef.current
+          if (at !== null && Date.now() >= at) {
+            // Stopped on the next sentence, so it picks up there.
+            if (chapterId) listenSpotRef.current = { chapterId, sentence: index }
+            setListenSpoken((count) => count + 1)
+            setSleep("off")
+            return stopListening()
+          }
         }
       }
       void readOn()
@@ -717,6 +765,64 @@ export function EReader(props: EReaderProps) {
     speech.pause()
     setListening("paused")
   }
+
+  // Whether Listen would pick up at the sentence it stopped at, said in the panel before it starts.
+  useEffect(() => {
+    const flow = flowRef.current
+    const spot = listenSpotRef.current
+    if (panel !== "listen" || listening !== "idle" || !flow || !chapter || spot?.chapterId !== chapter.id) return setResumesHere(false)
+    const sentences = pageSentences(flow)
+    setResumesHere(spot.sentence < sentences.length && resumeAt(sentences, flow, pageIndex, chapter.id, spot) === spot.sentence)
+  }, [panel, listening, chapter, pageIndex, listenSpoken])
+
+  // The phone's lock screen and headphones play, pause and skip a sentence, and say what's being read.
+  const mediaRef = useRef({ play: startListening, pause: pauseListening, stop: stopListening, back: () => {}, on: () => {} })
+  mediaRef.current = {
+    play: startListening,
+    pause: pauseListening,
+    stop: stopListening,
+    back: () => listenFrom(Math.max(0, sentenceRef.current - 1)),
+    on: () => listenFrom(sentenceRef.current + 1),
+  }
+  const chapterTitle = chapter?.kind === "chapter" ? chapter.title : book.title
+  const listenIdle = listening === "idle"
+  useEffect(() => {
+    const session = typeof navigator !== "undefined" ? navigator.mediaSession : undefined
+    if (!session || listenIdle) return
+    session.metadata = new MediaMetadata({
+      title: chapterTitle,
+      artist: book.author ?? "",
+      album: book.title,
+      artwork: [{ src: "/icon-512.png", sizes: "512x512", type: "image/png" }],
+    })
+    const actions: [MediaSessionAction, () => void][] = [
+      ["play", () => mediaRef.current.play()],
+      ["pause", () => mediaRef.current.pause()],
+      ["stop", () => mediaRef.current.stop()],
+      ["previoustrack", () => mediaRef.current.back()],
+      ["nexttrack", () => mediaRef.current.on()],
+    ]
+    for (const [action, handler] of actions) {
+      try {
+        session.setActionHandler(action, handler)
+      } catch {
+        // A browser without this action leaves it out.
+      }
+    }
+    return () => {
+      session.metadata = null
+      for (const [action] of actions) {
+        try {
+          session.setActionHandler(action, null)
+        } catch {
+          // As above.
+        }
+      }
+    }
+  }, [listenIdle, chapterTitle, book.author, book.title])
+  useEffect(() => {
+    if (typeof navigator !== "undefined" && navigator.mediaSession) navigator.mediaSession.playbackState = listening === "idle" ? "none" : listening
+  }, [listening])
 
   const saveNote = async () => {
     if (!onAddNote || !chapter || chapter.kind !== "chapter" || !noteText.trim()) return
@@ -954,7 +1060,11 @@ export function EReader(props: EReaderProps) {
             </button>
           </div>
           <p className="e-reader-listen-place" aria-live="polite">
-            {listenPlace ? `Sentence ${listenPlace.index} of ${listenPlace.count} in this chapter` : "From the top of this page, on through the book."}
+            {listenPlace
+              ? `Sentence ${listenPlace.index} of ${listenPlace.count} in this chapter`
+              : resumesHere
+                ? "Picks up at the sentence it stopped at."
+                : "From the top of this page, on through the book."}
           </p>
           {speech.note ? <p className="e-reader-note-hint">{speech.note}</p> : null}
           <div className="e-reader-listen-options">
@@ -978,7 +1088,22 @@ export function EReader(props: EReaderProps) {
                 ))}
               </select>
             </label>
+            <label className="e-reader-listen-sleep">
+              <span>Sleep timer</span>
+              <select value={sleep} onChange={(event) => setSleep(event.target.value as SleepChoice)}>
+                {SLEEP_CHOICES.map((choice) => (
+                  <option key={choice.id} value={choice.id}>
+                    {choice.label}
+                  </option>
+                ))}
+              </select>
+            </label>
           </div>
+          {sleep !== "off" ? (
+            <p className="e-reader-listen-place">
+              {sleepAt ? `Stops at ${new Date(sleepAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}.` : "Stops at the end of this chapter."}
+            </p>
+          ) : null}
         </div>
       ) : null}
 

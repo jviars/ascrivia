@@ -70,3 +70,17 @@ export function lightSentence(range: Range | null) {
   if (range) CSS.highlights.set(HIGHLIGHT, new Highlight(range))
   else CSS.highlights.delete(HIGHLIGHT)
 }
+
+/** Where Listen starts on a page: the sentence it stopped at, when that's on this page, or else the page's first. */
+export function resumeAt(
+  sentences: PageSentence[],
+  flow: HTMLElement,
+  page: number,
+  chapterId: string | undefined,
+  spot: { chapterId: string; sentence: number } | null,
+): number {
+  const stopped = spot && spot.chapterId === chapterId ? sentences[spot.sentence] : undefined
+  if (spot && stopped && pageOf(stopped.range, flow) === page) return spot.sentence
+  const first = sentences.findIndex((sentence) => pageOf(sentence.range, flow) >= page)
+  return first < 0 ? sentences.length : first
+}

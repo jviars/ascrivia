@@ -7,6 +7,8 @@ All notable changes to this project will be documented in this file.
 ### Added
 - Listen in the e-reader. The headphones above the page read the book aloud from the top of the page you're on, a sentence at a time, lighting the sentence being read and turning the pages and chapters as it goes. Turn to another page and it carries on from there. Previous, next, pause and stop are in its panel, with the voice and the speed.
 - A new voice for Listen, in the reader and the writing room: choose Female or Male. It's made on your device, so the words never leave it. The first time, your browser downloads about 14 MB of it from your circle, and the next sentences are made while one is read. The voice comes in the circle's image (about 14 MB more), so the circle never fetches it from anywhere. A browser that can't run it reads with the device's own voice instead.
+- Listen in the reader picks up where it stopped. Close the book in the middle of a chapter and come back, and it starts at the sentence it was about to read, on any device the book is in your Library on. Turn to another page first and it reads from the top of that one, as before.
+- A sleep timer for Listen in the reader: stop at the end of the chapter, or after 15, 30 or 45 minutes or an hour, always at the end of a sentence. And on a phone, the lock screen and headphones can play, pause and skip a sentence, and show the chapter and book being read.
 
 ### Changed
 - What Ascrivia promises about AI is said the same way everywhere: "No AI writes or changes anyone's words, and no writing is given to an AI service." On About, in Settings → About, in the README and in CONTRIBUTING.md.
