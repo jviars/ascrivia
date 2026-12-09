@@ -11,6 +11,8 @@ import { getLibraryEntry, saveLibraryPlace, type LibraryEntryView } from "@/lib/
 const SEND_AFTER_MS = 3000
 
 export interface LibraryPlace {
+  // The book's key in the Library ("work:<id>" or "own:<id>").
+  book: string | null
   // The book's entry: undefined while it's being asked for, null if they haven't opened it before (or it
   // couldn't be asked for, when the place on this device is all there is).
   entry: LibraryEntryView | null | undefined
@@ -66,7 +68,7 @@ export function useLibraryPlace(book: string | null): LibraryPlace {
     }
   }, [send])
 
-  return { entry: found && found.book === book ? found.entry : undefined, report, flush }
+  return { book, entry: found && found.book === book ? found.entry : undefined, report, flush }
 }
 
 /** The place the server has, if it's one the reader wrote down as JSON, with when it was saved. */

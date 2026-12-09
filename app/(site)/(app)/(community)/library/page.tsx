@@ -58,6 +58,7 @@ import {
   LIBRARY_TABS,
   libraryCsv,
   libraryExportPaths,
+  libraryMarksMarkdown,
   libraryGenres,
   libraryItems,
   NO_FILTERS,
@@ -225,7 +226,8 @@ function LibraryShelves() {
     }
   }
 
-  // Library.zip: library.csv lists every book with what they keep about it, and books/ holds the files they added.
+  // Library.zip: library.csv lists every book with what they keep about it, highlights.md their highlights,
+  // notes and bookmarks, and books/ holds the files they added.
   const exportLibrary = async () => {
     setExporting(true)
     try {
@@ -238,6 +240,8 @@ function LibraryShelves() {
         if (path) zip.file(path, await ownBookFile(item.id))
       }
       zip.file("library.csv", libraryCsv(items, shelves, withFiles ? paths : new Map()))
+      const highlights = libraryMarksMarkdown(items)
+      if (highlights) zip.file("highlights.md", highlights)
       FileSaver.saveAs(await zip.generateAsync({ type: "blob" }), "Library.zip")
       if (withFiles) notifySuccess(`Your Library is exported: ${items.length === 1 ? "1 book" : `${items.length} books`} in library.csv${paths.size > 0 ? `, and the ${paths.size === 1 ? "file" : `${paths.size} files`} you added` : ""}.`)
       else notifySuccess(`Your Library is exported to library.csv. The books you added come to ${formatBytes(bytes)}, more than a browser can zip at once, so their files stayed out.`)

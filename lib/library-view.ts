@@ -249,3 +249,22 @@ export function libraryCsv(items: LibraryItem[], shelves: { id: string; name: st
   ]
   return rows.map((row) => row.map(csvCell).join(",")).join("\r\n") + "\r\n"
 }
+
+/**
+ * highlights.md for the export: each book's highlights, notes and bookmarks, in the order they were made,
+ * or null when there are none.
+ */
+export function libraryMarksMarkdown(items: LibraryItem[]): string | null {
+  const books = items.filter((item) => (item.entry?.marks.length ?? 0) > 0)
+  if (books.length === 0) return null
+  const quoted = (text: string) => text.split("\n").map((line) => `> ${line}`).join("\n")
+  const sections = books.map((item) => {
+    const marks = (item.entry?.marks ?? []).map((mark) => {
+      const where = mark.chapter ? ` (${mark.chapter})` : ""
+      if (mark.kind === "bookmark") return `- Bookmark${where}: “${mark.quote}…”`
+      return [quoted(`“${mark.quote}”`) + where, ...(mark.note ? ["", mark.note] : [])].join("\n")
+    })
+    return [`## ${item.title}${item.author ? ` by ${item.author}` : ""}`, ...marks].join("\n\n")
+  })
+  return ["# Highlights", ...sections].join("\n\n") + "\n"
+}

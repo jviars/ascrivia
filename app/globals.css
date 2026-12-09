@@ -4598,6 +4598,144 @@ button.e-reader-float-place:hover {
   color: var(--reader-muted);
 }
 
+/* Highlights and bookmarks in a Library book (components/reader/marks.ts). Highlights are lit by the
+   browser's highlight registry, in a warm yellow apart from Listen's sentence and comments' quotes. */
+.e-reader-flow::highlight(reader-marks),
+.e-reader-flow ::highlight(reader-marks) {
+  background-color: rgb(234 179 8 / 0.3);
+}
+
+.e-reader-night .e-reader-flow::highlight(reader-marks),
+.e-reader-night .e-reader-flow ::highlight(reader-marks) {
+  background-color: rgb(202 138 4 / 0.38);
+}
+
+/* A bookmarked page wears a ribbon at its top edge, with the buttons shown or hidden. */
+.e-reader-ribbon {
+  position: absolute;
+  top: 0;
+  right: max(1.6rem, calc(env(safe-area-inset-right) + 1.2rem));
+  z-index: 1;
+  width: 0.85rem;
+  height: 1.7rem;
+  background: var(--reader-accent);
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 74%, 0 100%);
+  pointer-events: none;
+}
+
+/* Words selected on the page: highlight them, or add a note. */
+.e-reader-select-bar {
+  position: absolute;
+  bottom: max(4.6rem, calc(env(safe-area-inset-bottom) + 4rem));
+  left: 50%;
+  z-index: 3;
+  display: flex;
+  gap: 0.25rem;
+  transform: translateX(-50%);
+  border-radius: 999px;
+  background: var(--reader-fg);
+  padding: 0.3rem;
+  box-shadow: 0 10px 30px var(--reader-shadow);
+}
+
+.e-reader-select-bar button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  padding: 0.5rem 0.85rem;
+  font-size: 0.82rem;
+  font-weight: 600;
+  white-space: nowrap;
+  color: var(--reader-bg);
+  cursor: pointer;
+}
+
+.e-reader-select-bar button:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--reader-bg) 14%, transparent);
+}
+
+.e-reader-panel .e-reader-mark-page {
+  display: inline-flex;
+  width: auto;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  border: 1px solid color-mix(in srgb, var(--reader-fg) 22%, transparent);
+  border-radius: 999px;
+  background: transparent;
+  padding: 0.5rem 0.9rem;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--reader-fg);
+  cursor: pointer;
+}
+
+.e-reader-panel .e-reader-mark-page[aria-pressed="true"] {
+  border-color: transparent;
+  background: var(--reader-chip);
+}
+
+.e-reader-panel .e-reader-mark-go {
+  display: grid;
+  width: 100%;
+  justify-content: stretch;
+  gap: 0.2rem;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  text-align: left;
+  color: inherit;
+  cursor: pointer;
+}
+
+.e-reader-mark-go .e-reader-note-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.e-reader-mark-quote {
+  font-size: 0.88rem;
+  line-height: 1.45;
+}
+
+.e-reader-mark-quote.is-highlight {
+  justify-self: start;
+  border-radius: 2px;
+  background: rgb(234 179 8 / 0.25);
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+
+.e-reader-mark-list .e-reader-mark-note {
+  border-left: 2px solid var(--reader-line);
+  padding-left: 0.55rem;
+  color: var(--reader-muted);
+  white-space: pre-wrap;
+}
+
+.e-reader-mark-actions {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 0.75rem;
+  margin-top: 0.25rem;
+}
+
+.e-reader-panel .e-reader-mark-actions button:not(.e-reader-note-save) {
+  width: auto;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--reader-muted);
+  cursor: pointer;
+}
+
 /* ---------- Writing together (components/collab) ---------------------------------------------
    Each co-writer has an ink: their avatar's color. Their caret glides as they type, with their pen
    name on a small flag; words they've just written arrive in their ink and dry into the page. */

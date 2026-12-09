@@ -1,11 +1,12 @@
 // What the signed-in reader keeps about the Library's books (lib/server/library.ts). GET lists their books
 // and shelves, or with ?book= what they keep about one. POST changes them, by `op`: "entry" (a book's
-// status and shelves), "place" (how far they've read), "add-shelf", "rename-shelf" and "delete-shelf".
+// status and shelves), "place" (how far they've read), "add-mark", "edit-mark" and "remove-mark" (their
+// highlights and bookmarks), "add-shelf", "rename-shelf" and "delete-shelf".
 
 import { CommunityError } from "@/lib/community/api"
 import { notReady, refuse, reply, requireMember, STARTING, TOO_MANY } from "@/lib/server/access-routes"
 import { getServerDb } from "@/lib/server/db"
-import { addShelf, deleteShelf, libraryEntry, listLibrary, renameShelf, saveLibraryPlace, setLibraryEntry } from "@/lib/server/library"
+import { addMark, addShelf, deleteShelf, editMark, libraryEntry, listLibrary, removeMark, renameShelf, saveLibraryPlace, setLibraryEntry } from "@/lib/server/library"
 import { slidingWindow } from "@/lib/server/rate-limit"
 
 export const dynamic = "force-dynamic"
@@ -44,6 +45,12 @@ export async function POST(request: Request) {
         return reply({ entry: await setLibraryEntry(deps, body) })
       case "place":
         return reply({ entry: await saveLibraryPlace(deps, body) })
+      case "add-mark":
+        return reply({ entry: await addMark(deps, body) })
+      case "edit-mark":
+        return reply({ entry: await editMark(deps, body) })
+      case "remove-mark":
+        return reply({ entry: await removeMark(deps, body) })
       case "add-shelf":
         return reply({ shelf: await addShelf(deps, body) })
       case "rename-shelf":

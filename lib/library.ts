@@ -23,7 +23,26 @@ export interface LibraryEntryView {
   // Where the reader was, as the reader that opened it wrote it down (a chapter and page, a PDF's page).
   place: string | null
   readAt: string | null
+  // Their highlights and bookmarks in it, oldest first.
+  marks: ReaderMark[]
 }
+
+// A highlight (words they marked, perhaps with a note) or a bookmark (a page, found again by its first
+// words), in a chapter of a book in the e-reader. Only theirs.
+export const MARK_KINDS = ["highlight", "bookmark"] as const
+export type MarkKind = (typeof MARK_KINDS)[number]
+export interface ReaderMark {
+  id: string
+  kind: MarkKind
+  chapterId: string
+  // The chapter's title when it was marked, for the list and the export.
+  chapter: string
+  quote: string
+  note: string
+  createdAt: string
+}
+export const MARK_QUOTE_MAX = 300
+export const MARK_NOTE_MAX = 2000
 
 export interface ShelfView {
   id: string
@@ -46,6 +65,16 @@ export const addShelf = (name: string) => send<{ shelf: ShelfView }>("/api/libra
 
 export const renameShelf = (id: string, name: string) =>
   send<{ shelf: ShelfView }>("/api/library", { method: "POST", signedIn: true, body: { op: "rename-shelf", id, name } }).then((reply) => reply.shelf)
+
+/** Adds a highlight or bookmark to a book; answers with the book's entry, marks and all. */
+export const addMark = (book: string, mark: { kind: MarkKind; chapterId: string; chapter: string; quote: string; note?: string }) =>
+  send<{ entry: LibraryEntryView }>("/api/library", { method: "POST", signedIn: true, body: { op: "add-mark", book, ...mark } }).then((reply) => reply.entry)
+
+export const editMark = (book: string, id: string, note: string) =>
+  send<{ entry: LibraryEntryView }>("/api/library", { method: "POST", signedIn: true, body: { op: "edit-mark", book, id, note } }).then((reply) => reply.entry)
+
+export const removeMark = (book: string, id: string) =>
+  send<{ entry: LibraryEntryView }>("/api/library", { method: "POST", signedIn: true, body: { op: "remove-mark", book, id } }).then((reply) => reply.entry)
 
 export const deleteShelf = (id: string) => send<Record<string, never>>("/api/library", { method: "POST", signedIn: true, body: { op: "delete-shelf", id } })
 

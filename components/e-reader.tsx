@@ -2,15 +2,40 @@
 
 import { useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type RefObject } from "react"
 import { flushSync } from "react-dom"
-import { Check, ChevronLeft, ChevronRight, Headphones, Heart, Hourglass, Laugh, List, MessageSquareQuote, CircleHelp, Pause, Play, Search, Square, X, type LucideIcon } from "lucide-react"
+import {
+  Bookmark,
+  BookmarkCheck,
+  BookmarkPlus,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  CircleHelp,
+  Headphones,
+  Heart,
+  Highlighter,
+  Hourglass,
+  Laugh,
+  List,
+  MessageSquareQuote,
+  NotebookPen,
+  Pause,
+  Play,
+  Search,
+  Square,
+  X,
+  type LucideIcon,
+} from "lucide-react"
 import { normalizeAnchorText } from "@/lib/comment-utils"
 import type { ReactionKind } from "@/lib/community/types"
+import { addMark, editMark, MARK_NOTE_MAX, MARK_QUOTE_MAX, removeMark, type LibraryEntryView, type ReaderMark } from "@/lib/library"
+import { notifyFailure } from "@/lib/notify"
 import { markSearchHit, searchBook, SEARCH_LIMIT, SEARCH_MIN, type ReaderSearchHit } from "@/lib/reader-search"
 import { cn } from "@/lib/utils"
 import type { QuillProject } from "@/lib/project-types"
 import { remotePlace, type LibraryPlace } from "@/components/library/use-library-place"
 import { RATES, useSpeech } from "@/components/read-aloud-speech"
 import { lightSentence, pageOf, pageSentences, resumeAt } from "@/components/reader/listen"
+import { lightMarks, pageOpening, quoteFinder } from "@/components/reader/marks"
 import { startTurn, turnPage, type PageTurn } from "@/components/reader/page-turn"
 import { ThemeRow } from "@/components/reader/theme-row"
 import {
@@ -71,7 +96,7 @@ const REACTIONS: { kind: ReactionKind; label: string; icon: LucideIcon }[] = [
   { kind: "slow", label: "Dragging", icon: Hourglass },
 ]
 
-type ReaderPanel = "toc" | "appearance" | "notes" | "search" | "listen" | null
+type ReaderPanel = "toc" | "appearance" | "notes" | "search" | "listen" | "marks" | null
 
 // Listen's sleep timer: off, at the end of the chapter, or after so many minutes.
 type SleepChoice = "off" | "chapter" | "15" | "30" | "45" | "60"
@@ -271,6 +296,9 @@ export function EReader(props: EReaderProps) {
           ? `${SEARCH_LIMIT}+ matches`
           : `${hits.length} ${hits.length === 1 ? "match" : "matches"}`
   const commenting = Boolean(onAddNote) || Boolean(notes)
+  // A Library book has highlights and bookmarks, kept with what the reader keeps about it.
+  const markBook = library?.book ?? null
+  const marking = Boolean(markBook)
 
   const counts = useMemo(
     () => getChapterPageCounts(book.chapters, measuredPages, preferences.fontSize),
@@ -484,6 +512,8 @@ export function EReader(props: EReaderProps) {
     const host = overlayRef.current
     const dy = event.clientY - start.y
     if (!host || onAddNote || onReact || preferences.pageTurn === "none") return
+    // With a mouse, dragging selects words to highlight; a finger selects them with a long press.
+    if (marking && event.pointerType === "mouse") return
     if (Math.abs(dx) < 12 || Math.abs(dx) < Math.abs(dy) * 1.15) return
     const forward = dx < 0
     if (forward ? !canNext : !canPrev) return
@@ -546,6 +576,11 @@ export function EReader(props: EReaderProps) {
         setPanel("notes")
         return
       }
+    }
+    // Words just selected to highlight aren't a swipe.
+    if (marking) {
+      const selection = window.getSelection()
+      if (selection && !selection.isCollapsed && flowRef.current?.contains(selection.anchorNode)) return
     }
     const dx = event.clientX - start.x
     const dy = event.clientY - start.y
@@ -824,6 +859,143 @@ export function EReader(props: EReaderProps) {
     if (typeof navigator !== "undefined" && navigator.mediaSession) navigator.mediaSession.playbackState = listening === "idle" ? "none" : listening
   }, [listening])
 
+  // Highlights and bookmarks: a Library book's, kept on the server with what the reader keeps about it
+  // (lib/library.ts), so they're on every device and only theirs. Words selected on the page can be
+  // highlighted, with a note or without, and a page bookmarked; the panel lists them all in the book's
+  // order and goes to each. A bookmark finds its page by the page's first words, at any text size.
+  const [marks, setMarks] = useState<ReaderMark[]>([])
+  const libraryEntry = library?.entry
+  useEffect(() => {
+    if (libraryEntry) setMarks(libraryEntry.marks ?? [])
+  }, [libraryEntry])
+  const keepMarks = (entry: LibraryEntryView) => setMarks(entry.marks)
+  const [selectedQuote, setSelectedQuote] = useState("")
+  const [markQuote, setMarkQuote] = useState("")
+  const [markNote, setMarkNote] = useState("")
+  const [editingMark, setEditingMark] = useState<{ id: string; note: string } | null>(null)
+  const [markBusy, setMarkBusy] = useState(false)
+  const [bookmarkHere, setBookmarkHere] = useState<ReaderMark | null>(null)
+
+  // Words selected on the page, read a moment after the selection settles (a long press, or a mouse drag).
+  useEffect(() => {
+    if (!marking) return
+    let timer = 0
+    const read = () => {
+      window.clearTimeout(timer)
+      timer = window.setTimeout(() => {
+        const selection = window.getSelection()
+        const inPage = selection && !selection.isCollapsed && flowRef.current?.contains(selection.anchorNode)
+        setSelectedQuote(inPage ? normalizeAnchorText(selection.toString()).slice(0, MARK_QUOTE_MAX) : "")
+      }, 250)
+    }
+    document.addEventListener("selectionchange", read)
+    return () => {
+      window.clearTimeout(timer)
+      document.removeEventListener("selectionchange", read)
+    }
+  }, [marking])
+
+  const chapterMarks = useMemo(() => marks.filter((mark) => mark.chapterId === chapter?.id), [marks, chapter?.id])
+  // Lights this chapter's highlights, and says whether this page is bookmarked.
+  useEffect(() => {
+    const flow = flowRef.current
+    if (!marking || !flow) return
+    const find = quoteFinder(flow)
+    lightMarks(chapterMarks.flatMap((mark) => (mark.kind === "highlight" ? (find(mark.quote) ?? []) : [])))
+    setBookmarkHere(
+      chapterMarks.find((mark) => {
+        if (mark.kind !== "bookmark") return false
+        const range = find(mark.quote)
+        return range !== null && pageOf(range, flow) === pageIndex
+      }) ?? null,
+    )
+  }, [marking, chapterMarks, displayChapter, pageIndex, pageCount])
+  useEffect(() => () => lightMarks([]), [])
+
+  // In the book's order: by chapter, then where the words are in it.
+  const sortedMarks = useMemo(() => {
+    const order = new Map(book.chapters.map((entry, index) => [entry.id, index]))
+    const texts = new Map<string, string>()
+    const at = (mark: ReaderMark) => {
+      let text = texts.get(mark.chapterId)
+      if (text === undefined) {
+        text = normalizeAnchorText((book.chapters[order.get(mark.chapterId) ?? -1]?.html ?? "").replace(/<[^>]+>/g, " "))
+        texts.set(mark.chapterId, text)
+      }
+      return text.indexOf(mark.quote)
+    }
+    return [...marks].sort((left, right) => (order.get(left.chapterId) ?? 1e9) - (order.get(right.chapterId) ?? 1e9) || at(left) - at(right))
+  }, [book.chapters, marks])
+
+  const highlight = async (quote: string, note = "") => {
+    if (!markBook || chapter?.kind !== "chapter" || !quote) return false
+    setMarkBusy(true)
+    try {
+      keepMarks(await addMark(markBook, { kind: "highlight", chapterId: chapter.id, chapter: chapter.title, quote, note }))
+      window.getSelection()?.removeAllRanges()
+      setSelectedQuote("")
+      return true
+    } catch (error) {
+      notifyFailure(error, "Those words couldn’t be highlighted. Try again.")
+      return false
+    } finally {
+      setMarkBusy(false)
+    }
+  }
+
+  const toggleBookmark = async () => {
+    const flow = flowRef.current
+    if (!markBook || !chapter || !flow) return
+    const quote = bookmarkHere ? null : pageOpening(flow, pageIndex)
+    if (!bookmarkHere && !quote) return notifyFailure(null, "This page has no words to find it again by, so it can’t be bookmarked.")
+    setMarkBusy(true)
+    try {
+      if (bookmarkHere) keepMarks(await removeMark(markBook, bookmarkHere.id))
+      else if (quote) keepMarks(await addMark(markBook, { kind: "bookmark", chapterId: chapter.id, chapter: chapter.kind === "cover" ? "Cover" : chapter.title, quote }))
+    } catch (error) {
+      notifyFailure(error, "The bookmark couldn’t be saved. Try again.")
+    } finally {
+      setMarkBusy(false)
+    }
+  }
+
+  const saveMarkNote = async (id: string, note: string) => {
+    if (!markBook) return
+    setMarkBusy(true)
+    try {
+      keepMarks(await editMark(markBook, id, note))
+      setEditingMark(null)
+    } catch (error) {
+      notifyFailure(error, "The note couldn’t be saved. Try again.")
+    } finally {
+      setMarkBusy(false)
+    }
+  }
+
+  const forgetMark = async (id: string) => {
+    if (!markBook) return
+    setMarkBusy(true)
+    try {
+      keepMarks(await removeMark(markBook, id))
+    } catch (error) {
+      notifyFailure(error, "That couldn’t be removed. Try again.")
+    } finally {
+      setMarkBusy(false)
+    }
+  }
+
+  const goToMark = async (mark: ReaderMark) => {
+    const index = book.chapters.findIndex((entry) => entry.id === mark.chapterId)
+    if (index < 0) return notifyFailure(null, "That chapter isn’t in the book any more.")
+    goToChapter(index)
+    setChromeVisible(false)
+    await chapterShown(flowRef, mark.chapterId)
+    await new Promise((resolve) => requestAnimationFrame(resolve))
+    const flow = flowRef.current
+    const range = flow ? quoteFinder(flow)(mark.quote) : null
+    if (flow && range) setPageIndex(pageOf(range, flow))
+  }
+
   const saveNote = async () => {
     if (!onAddNote || !chapter || chapter.kind !== "chapter" || !noteText.trim()) return
     setSavingNote(true)
@@ -853,7 +1025,7 @@ export function EReader(props: EReaderProps) {
   return (
     <div
       ref={overlayRef}
-      className={cn("e-reader", `e-reader-${preferences.theme}`, (onAddNote || onReact) && "e-reader-selectable")}
+      className={cn("e-reader", `e-reader-${preferences.theme}`, (onAddNote || onReact || marking) && "e-reader-selectable")}
       data-ereader="true"
       data-reader-theme={preferences.theme}
       role="dialog"
@@ -892,6 +1064,126 @@ export function EReader(props: EReaderProps) {
         {globalPage + 1}
       </p>
 
+      {bookmarkHere ? <span className="e-reader-ribbon" aria-hidden="true" /> : null}
+
+      {marking && selectedQuote && panel === null ? (
+        <div data-reader-chrome="true" className="e-reader-select-bar" role="toolbar" aria-label="Selected words">
+          <button type="button" disabled={markBusy} onPointerDown={(event) => event.preventDefault()} onClick={() => void highlight(selectedQuote)}>
+            <Highlighter className="h-4 w-4" />
+            Highlight
+          </button>
+          <button
+            type="button"
+            onPointerDown={(event) => event.preventDefault()}
+            onClick={() => {
+              setMarkQuote(selectedQuote)
+              setMarkNote("")
+              setChromeVisible(true)
+              setPanel("marks")
+            }}
+          >
+            <NotebookPen className="h-4 w-4" />
+            Add a note
+          </button>
+        </div>
+      ) : null}
+
+      {panel === "marks" && chromeVisible ? (
+        <div data-reader-chrome="true" className="e-reader-panel e-reader-notes e-reader-marks" aria-label="Bookmarks and highlights">
+          <h2>Bookmarks &amp; highlights</h2>
+          <button type="button" className="e-reader-mark-page" disabled={markBusy} aria-pressed={Boolean(bookmarkHere)} onClick={() => void toggleBookmark()}>
+            {bookmarkHere ? <BookmarkCheck className="h-4 w-4" /> : <BookmarkPlus className="h-4 w-4" />}
+            {bookmarkHere ? "This page is bookmarked. Remove it" : "Bookmark this page"}
+          </button>
+          {markQuote ? (
+            <div className="e-reader-note-form">
+              <blockquote>
+                “{markQuote}”
+                <button type="button" onClick={() => setMarkQuote("")} aria-label="Leave these words">
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </blockquote>
+              <textarea
+                value={markNote}
+                maxLength={MARK_NOTE_MAX}
+                rows={3}
+                autoFocus
+                placeholder="A note, only for you"
+                aria-label="Your note"
+                onChange={(event) => setMarkNote(event.target.value)}
+              />
+              <button
+                type="button"
+                className="e-reader-note-save"
+                disabled={markBusy}
+                onClick={async () => {
+                  if (await highlight(markQuote, markNote)) {
+                    setMarkQuote("")
+                    setMarkNote("")
+                  }
+                }}
+              >
+                {markNote.trim() ? "Highlight with this note" : "Highlight"}
+              </button>
+            </div>
+          ) : null}
+          {sortedMarks.length === 0 ? (
+            <p className="e-reader-note-hint">Select words on the page to highlight them or add a note, or bookmark a page to come back to. Only you see them.</p>
+          ) : (
+            <ul className="e-reader-note-list e-reader-mark-list">
+              {sortedMarks.map((mark) => (
+                <li key={mark.id}>
+                  <button type="button" className="e-reader-mark-go" onClick={() => void goToMark(mark)}>
+                    <span className="e-reader-note-meta">
+                      {mark.kind === "bookmark" ? <Bookmark className="h-3 w-3" aria-label="Bookmark:" /> : null}
+                      {mark.chapter || "Untitled"}
+                    </span>
+                    <span className={cn("e-reader-mark-quote", mark.kind === "highlight" && "is-highlight")}>
+                      {mark.kind === "bookmark" ? `${mark.quote}…` : mark.quote}
+                    </span>
+                  </button>
+                  {editingMark?.id === mark.id ? (
+                    <div className="e-reader-note-form">
+                      <textarea
+                        value={editingMark.note}
+                        maxLength={MARK_NOTE_MAX}
+                        rows={3}
+                        autoFocus
+                        placeholder="A note, only for you"
+                        aria-label="Your note"
+                        onChange={(event) => setEditingMark({ id: mark.id, note: event.target.value })}
+                      />
+                      <div className="e-reader-mark-actions">
+                        <button type="button" onClick={() => setEditingMark(null)}>
+                          Cancel
+                        </button>
+                        <button type="button" className="e-reader-note-save" disabled={markBusy} onClick={() => void saveMarkNote(mark.id, editingMark.note)}>
+                          Save note
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <>
+                      {mark.note ? <p className="e-reader-mark-note">{mark.note}</p> : null}
+                      <div className="e-reader-mark-actions">
+                        {mark.kind === "highlight" ? (
+                          <button type="button" onClick={() => setEditingMark({ id: mark.id, note: mark.note })}>
+                            {mark.note ? "Edit note" : "Add a note"}
+                          </button>
+                        ) : null}
+                        <button type="button" disabled={markBusy} onClick={() => void forgetMark(mark.id)}>
+                          Remove
+                        </button>
+                      </div>
+                    </>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      ) : null}
+
       <div data-reader-chrome="true" className={cn("e-reader-float e-reader-float-top", chromeVisible && "is-visible")}>
         <button type="button" className="e-reader-round" onClick={onClose} aria-label="Close reader">
           <X className="h-5 w-5" />
@@ -928,6 +1220,16 @@ export function EReader(props: EReaderProps) {
               aria-label={listening === "idle" ? "Listen" : "Listening"}
             >
               <Headphones className="h-5 w-5" />
+            </button>
+          ) : null}
+          {marking ? (
+            <button
+              type="button"
+              className={cn("e-reader-round", panel === "marks" && "is-active")}
+              onClick={() => togglePanel("marks")}
+              aria-label={`Bookmarks and highlights${marks.length > 0 ? `, ${marks.length}` : ""}`}
+            >
+              {bookmarkHere ? <BookmarkCheck className="h-5 w-5" /> : <Bookmark className="h-5 w-5" />}
             </button>
           ) : null}
           <button

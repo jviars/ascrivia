@@ -13,7 +13,18 @@ import type { CloudDb, CloudRecord, CloudWhere } from "../cloud/local-db"
 import { createId } from "../cloud/local-db"
 import { CommunityError } from "../community/api"
 import type { PublishedWork } from "../community/types"
-import { READING_STATUSES, SHELF_NAME_MAX, type LibraryEntryView, type ReadingStatus, type ShelfView } from "../library"
+import {
+  MARK_KINDS,
+  MARK_NOTE_MAX,
+  MARK_QUOTE_MAX,
+  READING_STATUSES,
+  SHELF_NAME_MAX,
+  type LibraryEntryView,
+  type MarkKind,
+  type ReaderMark,
+  type ReadingStatus,
+  type ShelfView,
+} from "../library"
 import { readableOwnBook } from "./own-books"
 
 export interface LibraryEntryRecord extends CloudRecord {
@@ -24,6 +35,8 @@ export interface LibraryEntryRecord extends CloudRecord {
   fraction: number
   place: string | null
   readAt: string | null
+  // Missing on entries kept before there were marks.
+  marks?: ReaderMark[]
   updatedAt: string
 }
 
@@ -41,6 +54,7 @@ export interface LibraryDeps {
 
 export const MAX_SHELVES = 50
 export const MAX_ENTRIES = 5_000
+export const MAX_MARKS = 1_000
 const MAX_PLACE = 500
 // Past this, a book counts as read to the end.
 export const FINISHED_AT = 0.99
@@ -57,6 +71,7 @@ const entryView = (record: LibraryEntryRecord): LibraryEntryView => ({
   fraction: record.fraction,
   place: record.place,
   readAt: record.readAt,
+  marks: record.marks ?? [],
 })
 
 const shelfView = (record: ShelfRecord): ShelfView => ({ id: record.id, name: record.name, createdAt: record.createdAt })
@@ -149,6 +164,59 @@ export async function saveLibraryPlace(deps: LibraryDeps, input: { book?: unknow
   await deps.db.put("libraryEntries", next)
   return entryView(next)
 }
+
+const oneLine = (value: unknown, max: number, what: string): string => {
+  const text = typeof value === "string" ? value.replace(/\s+/g, " ").trim() : ""
+  if (text.length > max) throw invalid(`${what} can be up to ${max} letters.`)
+  return text
+}
+
+const cleanNote = (value: unknown): string => {
+  const note = typeof value === "string" ? value.replace(/\r\n?/g, "\n").trim() : ""
+  if (note.length > MARK_NOTE_MAX) throw invalid(`A note can be up to ${MARK_NOTE_MAX} letters.`)
+  return note
+}
+
+/** Adds a highlight or a bookmark. A bookmark on a page that has one already is the same bookmark. */
+export async function addMark(
+  deps: LibraryDeps,
+  input: { book?: unknown; kind?: unknown; chapterId?: unknown; chapter?: unknown; quote?: unknown; note?: unknown },
+): Promise<LibraryEntryView> {
+  if (!MARK_KINDS.includes(input.kind as MarkKind)) throw invalid("Choose a highlight or a bookmark.")
+  const kind = input.kind as MarkKind
+  const chapterId = oneLine(input.chapterId, 200, "A chapter")
+  const quote = oneLine(input.quote, MARK_QUOTE_MAX, "Marked words")
+  if (!chapterId || !quote) throw invalid(kind === "highlight" ? "Select the words to highlight." : "That page couldn’t be bookmarked.")
+  const { record } = await entryFor(deps, input.book)
+  const marks = record.marks ?? []
+  if (kind === "bookmark" && marks.some((mark) => mark.kind === "bookmark" && mark.chapterId === chapterId && mark.quote === quote)) return entryView(record)
+  if (marks.length >= MAX_MARKS) throw new CommunityError("slow-down", `A book keeps up to ${MAX_MARKS} highlights and bookmarks. Remove one to add another.`)
+  const at = stamp(deps)
+  const mark: ReaderMark = { id: createId("mark"), kind, chapterId, chapter: oneLine(input.chapter, 200, "A chapter’s title"), quote, note: cleanNote(input.note), createdAt: at }
+  const next: LibraryEntryRecord = { ...record, marks: [...marks, mark], updatedAt: at }
+  await deps.db.put("libraryEntries", next)
+  return entryView(next)
+}
+
+async function changeMark(deps: LibraryDeps, input: { book?: unknown; id?: unknown }, change: (marks: ReaderMark[], index: number) => ReaderMark[]): Promise<LibraryEntryView> {
+  if (typeof input.book !== "string" || !BOOK.test(input.book)) throw invalid("That isn’t a book in the Library.")
+  const record = await deps.db.get<LibraryEntryRecord>("libraryEntries", entryId(deps.userId, input.book))
+  const marks = record?.marks ?? []
+  const index = marks.findIndex((mark) => mark.id === input.id)
+  if (!record || index < 0) throw new CommunityError("not-found", "That highlight isn’t there any more.")
+  const next: LibraryEntryRecord = { ...record, marks: change(marks, index), updatedAt: stamp(deps) }
+  await deps.db.put("libraryEntries", next)
+  return entryView(next)
+}
+
+/** Changes a mark's note; an empty one takes it away. */
+export const editMark = (deps: LibraryDeps, input: { book?: unknown; id?: unknown; note?: unknown }) => {
+  const note = cleanNote(input.note)
+  return changeMark(deps, input, (marks, index) => marks.map((mark, at) => (at === index ? { ...mark, note } : mark)))
+}
+
+export const removeMark = (deps: LibraryDeps, input: { book?: unknown; id?: unknown }) =>
+  changeMark(deps, input, (marks, index) => marks.filter((_, at) => at !== index))
 
 const cleanShelfName = (value: unknown): string => {
   const name = typeof value === "string" ? value.replace(/\s+/g, " ").trim() : ""

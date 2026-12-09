@@ -7,15 +7,18 @@ import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { createMemoryDb } from "../lib/cloud/local-db"
 import type { WorkSummary } from "../lib/community/api"
-import { bundleSeries, continueReading, filterLibrary, isBundle, libraryCsv, libraryExportPaths, libraryGenres, libraryItems, NO_FILTERS, type LibraryFilters } from "../lib/library-view"
+import { bundleSeries, continueReading, filterLibrary, isBundle, libraryCsv, libraryExportPaths, libraryGenres, libraryItems, libraryMarksMarkdown, NO_FILTERS, type LibraryFilters } from "../lib/library-view"
 import type { OwnBookView } from "../lib/own-books"
 import {
+  addMark,
   addShelf,
   deleteShelf,
+  editMark,
   forgetLibraryBook,
   libraryEntry,
   listLibrary,
   MAX_SHELVES,
+  removeMark,
   renameShelf,
   saveLibraryPlace,
   setLibraryEntry,
@@ -131,6 +134,31 @@ async function main() {
     )
     assert.equal((await libraryEntry(ada, BOOK))?.status, "want")
     assert.equal(await libraryEntry(ada, "nonsense"), null)
+  })
+
+  await test("highlights and bookmarks are a reader's own, checked, and kept with the book", async () => {
+    const { ada, bo } = await circle()
+    let entry = await addMark(ada, { book: BOOK, kind: "highlight", chapterId: "c1", chapter: "One", quote: "  It was a   dark night. ", note: "Lovely" })
+    assert.deepEqual(entry.marks.map((mark) => [mark.kind, mark.quote, mark.note, mark.chapter]), [["highlight", "It was a dark night.", "Lovely", "One"]])
+    const highlight = entry.marks[0].id
+    entry = await addMark(ada, { book: BOOK, kind: "bookmark", chapterId: "c2", chapter: "Two", quote: "The morning came" })
+    const again = await addMark(ada, { book: BOOK, kind: "bookmark", chapterId: "c2", chapter: "Two", quote: "The morning came" })
+    assert.equal(again.marks.length, 2, "a page bookmarked twice is one bookmark")
+    entry = await editMark(ada, { book: BOOK, id: highlight, note: "Lovelier" })
+    assert.equal(entry.marks[0].note, "Lovelier")
+    entry = await removeMark(ada, { book: BOOK, id: highlight })
+    assert.deepEqual(entry.marks.map((mark) => mark.kind), ["bookmark"])
+    assert.deepEqual((await libraryEntry(ada, BOOK))?.marks.map((mark) => mark.quote), ["The morning came"], "kept with the book")
+    assert.equal(await libraryEntry(bo, BOOK), null, "nobody else sees them")
+    await assert.rejects(removeMark(bo, { book: BOOK, id: entry.marks[0].id }), /isn’t there/)
+    await assert.rejects(addMark(ada, { book: BOOK, kind: "underline", chapterId: "c1", quote: "x" }), /highlight or a bookmark/)
+    await assert.rejects(addMark(ada, { book: BOOK, kind: "highlight", chapterId: "c1", quote: "   " }), /Select the words/)
+    await assert.rejects(addMark(ada, { book: BOOK, kind: "highlight", chapterId: "c1", quote: "x".repeat(301) }), /up to 300/)
+    await assert.rejects(addMark(ada, { book: BOOK, kind: "highlight", chapterId: "c1", quote: "x", note: "y".repeat(2001) }), /up to 2000/)
+    await assert.rejects(addMark(ada, { book: "work:not-a-work", kind: "highlight", chapterId: "c1", quote: "x" }), /isn’t in the Library/)
+    // Kept with the place: saving a place keeps the marks.
+    entry = await saveLibraryPlace(ada, { book: BOOK, fraction: 0.5, place: "{}" })
+    assert.equal(entry.marks.length, 1)
   })
 
   await test("shelves are a reader's own: named once, renamed, and deleted without losing the books on them", async () => {
@@ -258,6 +286,7 @@ async function main() {
           fraction: 0.6,
           place: null,
           readAt: "2026-12-07T09:00:00.000Z",
+          marks: [],
         },
         {
           book: "own:book_mine",
@@ -266,6 +295,7 @@ async function main() {
           fraction: 0.1,
           place: null,
           readAt: "2026-12-07T10:00:00.000Z",
+          marks: [],
         },
       ],
     })
@@ -310,6 +340,13 @@ async function main() {
     assert.equal(csv[0], "Title,Author,Series,Number,Format,From,Status,Progress,Shelves,Added,Last read,File")
     assert.equal(csv[2], "Bird by Bird,Anne Lamott,,,EPUB,Only you,Reading,10%,Lamps,2026-12-05,2026-12-07,books/Bird by Bird.epub")
     assert.equal(csv[5], `"'=HYPERLINK(""x""), ""y""",,,,PDF,Shared by Theo,,,,2026-12-07,,`)
+    assert.equal(libraryMarksMarkdown(items), null, "no highlights.md without highlights")
+    const mark = (kind: "highlight" | "bookmark", quote: string, note = "") => ({ id: quote, kind, chapterId: "c1", chapter: "One", quote, note, createdAt: "" })
+    const marked = { ...items[1], entry: { ...items[1].entry!, marks: [mark("highlight", "Bird by bird.", "Her brother's homework.\nStill true."), mark("bookmark", "Short assignments")] } }
+    assert.equal(
+      libraryMarksMarkdown([items[0], marked]),
+      "# Highlights\n\n## Bird by Bird by Anne Lamott\n\n> “Bird by bird.” (One)\n\nHer brother's homework.\nStill true.\n\n- Bookmark (One): “Short assignments…”\n",
+    )
   })
 
   await test("books of one series are bundled into one, and open to the series in its order", () => {
