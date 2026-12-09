@@ -402,7 +402,7 @@ async function main() {
 
     // A paused account and one being deleted are not offered as friends.
     await root.community.suspendWriter(DEMO_IDS.sol, { reason: "Spam", days: 3 })
-    await world.demo(DEMO_IDS.june).community.deleteMyAccount("junebug_writes")
+    await world.demo(DEMO_IDS.june).community.deleteMyAccount("thoreau")
     const remaining = await friendIds()
     assert.ok(!remaining.includes(DEMO_IDS.sol) && !remaining.includes(DEMO_IDS.june))
     assert.deepEqual(remaining, [DEMO_IDS.ines, DEMO_IDS.maya, DEMO_IDS.ravi, root.id].sort())
@@ -459,7 +459,7 @@ async function main() {
     assert.ok(share)
     await maya.community.block((await ada.community.getMe()).id)
     await expectError(() => maya.community.openShare(share.id), "not-found")
-    assert.equal(await ada.community.getProfile("maya_writes"), null)
+    assert.equal(await ada.community.getProfile("mary_shelley"), null)
     const threads = await ada.community.listThreads({})
     assert.ok(threads.items.length > 0)
     assert.ok(!threads.items.some((view) => view.thread.authorId === DEMO_IDS.maya), "a blocker's threads stay out of the feed")
@@ -680,9 +680,9 @@ async function main() {
     assert.deepEqual(shelf.map((work) => work.id), [WORK_IDS.orchard, WORK_IDS.ceres, WORK_IDS.ferry, WORK_IDS.kettle])
     assert.equal(shelf[0].heartCount, 4)
     assert.equal(shelf[0].hearted, false)
-    assert.equal(shelf[0].author.handle, "maya_writes")
+    assert.equal(shelf[0].author.handle, "mary_shelley")
     assert.deepEqual((await ada.community.listLibrary({ genre: "sci-fi" })).map((work) => work.id), [WORK_IDS.ceres], "genres match loosely")
-    assert.deepEqual((await ada.community.listLibrary({ genre: "short stories" })).map((work) => work.id), [WORK_IDS.ceres, WORK_IDS.ferry])
+    assert.deepEqual((await ada.community.listLibrary({ genre: "horrors" })).map((work) => work.id), [WORK_IDS.orchard, WORK_IDS.ferry])
     await ada.community.block(DEMO_IDS.ines)
     assert.ok(!(await ada.community.listLibrary()).some((work) => work.id === WORK_IDS.ferry), "a blocked writer's books are out of sight")
     assert.equal(await ada.community.getWork(WORK_IDS.ferry), null)
@@ -793,14 +793,14 @@ async function main() {
   await test("profiles are for the circle's members: a blocked writer shows only a name, and your own shows everything", async () => {
     const world = await createWorld()
     const ada = await world.signUp("Ada", "ada")
-    const maya = await ada.community.getProfile("maya_writes")
+    const maya = await ada.community.getProfile("mary_shelley")
     assert.equal(maya?.relationship, "friends")
     assert.equal(maya?.limited, false)
-    assert.ok(maya?.user.bio.startsWith("Fantasy writer"))
+    assert.ok(maya?.user.bio.startsWith("Started a ghost story"))
     assert.ok(maya?.stats, "stats are shown unless a writer hides them")
     assert.ok((maya?.awards.length ?? 0) > 0)
     assert.deepEqual(maya?.published.map((work) => work.id), [WORK_IDS.orchard])
-    assert.equal(maya?.currentlyWriting?.title, "The Salt Orchard")
+    assert.equal(maya?.currentlyWriting?.title, "Frankenstein")
     assert.equal(maya?.followerCount, 0)
     assert.deepEqual(maya?.following, { following: false })
     assert.equal(maya?.user.suspension, undefined)
@@ -811,31 +811,31 @@ async function main() {
 
     // Nobody outside the circle reads a profile.
     const visitor = createLocalCommunityApi(world.db, () => null)
-    assert.equal(await visitor.getProfile("maya_writes"), null)
+    assert.equal(await visitor.getProfile("mary_shelley"), null)
     assert.equal(await visitor.getCurrentlyWriting(DEMO_IDS.maya), null)
 
     // A writer can hide their stats; blocking, either way, closes a profile.
     await world.demo(DEMO_IDS.sol).community.updateMe({ showStats: false })
-    assert.equal((await ada.community.getProfile("sol_arroyo"))?.stats, null)
-    assert.ok((await world.demo(DEMO_IDS.sol).community.getProfile("sol_arroyo"))?.stats, "their own")
+    assert.equal((await ada.community.getProfile("jane_austen"))?.stats, null)
+    assert.ok((await world.demo(DEMO_IDS.sol).community.getProfile("jane_austen"))?.stats, "their own")
     await ada.community.block(DEMO_IDS.maya)
-    const limited = await ada.community.getProfile("maya_writes")
+    const limited = await ada.community.getProfile("mary_shelley")
     assert.equal(limited?.relationship, "blocked")
     assert.equal(limited?.limited, true)
     assert.deepEqual([limited?.user.bio, limited?.user.links, limited?.published, limited?.stats, limited?.awards], ["", [], [], null, []])
     assert.equal(await ada.community.getCurrentlyWriting(DEMO_IDS.maya), null)
     await world.demo(DEMO_IDS.theo).community.block(ada.id)
-    assert.equal(await ada.community.getProfile("theo_inks"), null)
+    assert.equal(await ada.community.getProfile("wilkie_collins"), null)
     assert.equal(await ada.community.getCurrentlyWriting(DEMO_IDS.theo), null)
-    assert.equal((await ada.community.getCurrentlyWriting(DEMO_IDS.ravi))?.title, "Night Shift on Ceres")
+    assert.equal((await ada.community.getCurrentlyWriting(DEMO_IDS.ravi))?.title, "The Time Machine")
 
     // Someone leaving is out of sight until they keep their account, and in sight to themselves.
     const june = world.demo(DEMO_IDS.june)
-    await june.community.deleteMyAccount("junebug_writes")
-    assert.equal(await ada.community.getProfile("junebug_writes"), null)
-    assert.ok(await june.community.getProfile("junebug_writes"))
+    await june.community.deleteMyAccount("thoreau")
+    assert.equal(await ada.community.getProfile("thoreau"), null)
+    assert.ok(await june.community.getProfile("thoreau"))
     await june.community.cancelAccountDeletion()
-    assert.ok(await ada.community.getProfile("junebug_writes"))
+    assert.ok(await ada.community.getProfile("thoreau"))
   })
 
   await test("profiles keep to presets and readable accents", () => {
@@ -902,7 +902,7 @@ async function main() {
   await test("handles must be unique and well formed", async () => {
     const world = await createWorld()
     const account = createAccountService(world.db, null)
-    assert.match((await account.handleAvailable("maya_writes")).problem ?? "", /taken/)
+    assert.match((await account.handleAvailable("mary_shelley")).problem ?? "", /taken/)
     assert.match((await account.handleAvailable("No Spaces!")).problem ?? "", /lowercase/)
   })
 
@@ -997,7 +997,7 @@ async function main() {
     assert.equal(members.find((member) => member.user.id === DEMO_IDS.ines)?.role, "admin")
     assert.equal(members.find((member) => member.user.id === DEMO_IDS.maya)?.role, null)
     assert.equal(members.find((member) => member.user.id === DEMO_IDS.maya)?.writingNow, false, "saved hours ago")
-    assert.equal(members.find((member) => member.user.id === DEMO_IDS.maya)?.currentlyWriting?.title, "The Salt Orchard")
+    assert.equal(members.find((member) => member.user.id === DEMO_IDS.maya)?.currentlyWriting?.title, "Frankenstein")
     const detail = await ada.community.getCircle()
     assert.equal(detail.memberCount, 8, "the viewer counts")
     assert.equal(detail.canModerate, false)
@@ -1019,7 +1019,7 @@ async function main() {
     const after = (await ada.community.listCircleMembers()).map((member) => member.user.id)
     assert.ok(!after.includes(DEMO_IDS.maya) && !after.includes(DEMO_IDS.theo))
     const before = (await ada.community.getCircle()).memberCount
-    await world.demo(DEMO_IDS.june).community.deleteMyAccount("junebug_writes")
+    await world.demo(DEMO_IDS.june).community.deleteMyAccount("thoreau")
     assert.ok(!(await ada.community.listCircleMembers()).some((member) => member.user.id === DEMO_IDS.june))
     assert.equal((await ada.community.getCircle()).memberCount, before - 1, "and the count follows")
 
@@ -2343,7 +2343,7 @@ async function main() {
     for (const [method, args] of [
       ["listLibrary", []],
       ["getWork", [WORK_IDS.orchard]],
-      ["getProfile", ["maya_writes"]],
+      ["getProfile", ["mary_shelley"]],
       ["getChallenge", ["chl_open"]],
       ["listChallenges", []],
       ["getCircle", []],

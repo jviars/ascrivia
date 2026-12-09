@@ -35,18 +35,20 @@ hosting, which comes to a few dollars a month.
 
 ## What it looks like
 
-These are screenshots of Ascrivia as it runs, from a demo circle on one computer: the writing room, the
-reader on a phone and the Library from 0.1.7, the rest from 0.1.0. The names and words are made up.
+These are screenshots of Ascrivia as it runs, from a demo circle on one computer: Settings is from 0.1.0, and
+the rest from 0.1.7. The circle's writers are classic authors, and their books are their own words, from the
+public domain: Mary Shelley's Frankenstein, Bram Stoker's Dracula, H. G. Wells's The Time Machine and Thoreau's
+Walden.
 
 <p align="center">
-  <img src="docs/screenshots/write.webp" alt="The writing room at night: a manuscript's binder on the left with its parts, chapters, notes and research, a scene on the page, today's word goal above it, and the Write, Plan, Review and Publish modes along the top" width="100%">
+  <img src="docs/screenshots/write.webp" alt="The writing room at night: Frankenstein's binder on the left with its letters and chapters, the opening of Chapter V on the page, today's word goal above it, and the Write, Plan, Review and Publish modes along the top" width="100%">
   <br><em>The writing room: your manuscript in a binder, a chapter on the page.</em>
 </p>
 
 <table>
   <tr>
-    <td width="33%"><img src="docs/screenshots/reader-page.webp" alt="The reader on a phone: a chapter's first page, set justified like a printed book, with the book's title above it and the page number below"></td>
-    <td width="33%"><img src="docs/screenshots/reader-search.webp" alt="Search in the reader: five matches for boat, each with its chapter and the words around it, over the page"></td>
+    <td width="33%"><img src="docs/screenshots/reader-page.webp" alt="The reader on a phone: the first page of Dracula's first chapter, set justified like a printed book, with the book's title above it and the page number below"></td>
+    <td width="33%"><img src="docs/screenshots/reader-search.webp" alt="Search in the reader: five matches for Transylvania in Dracula, each with its chapter and the words around it, over the page"></td>
     <td width="33%"><img src="docs/screenshots/reader-settings.webp" alt="Themes and Settings over a dark page: text size, the Paper, Sepia, Night and Theme page colors, three typefaces and page turns"></td>
   </tr>
   <tr>
@@ -56,8 +58,8 @@ reader on a phone and the Library from 0.1.7, the rest from 0.1.0. The names and
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/screenshots/desk.webp" alt="The desk: where you left off in your manuscript, today's word goal, and your shelf of projects"></td>
-    <td width="50%"><img src="docs/screenshots/circle.webp" alt="The circle's board: threads from the writers, the members list, a planned sprint and the circle's pages"></td>
+    <td width="50%"><img src="docs/screenshots/desk.webp" alt="The desk: good evening to Mary Shelley, the last lines of Frankenstein where she left off, today's word goal, and her shelf of projects"></td>
+    <td width="50%"><img src="docs/screenshots/circle.webp" alt="The circle's board: threads from the writers, the members list with what each is working on, a planned sprint and the circle's pages"></td>
   </tr>
   <tr>
     <td align="center"><em>Your desk: pick up where you left off.</em></td>
@@ -65,7 +67,7 @@ reader on a phone and the Library from 0.1.7, the rest from 0.1.0. The names and
   </tr>
   <tr>
     <td width="50%"><img src="docs/screenshots/library.webp" alt="The Library: two books to continue reading, then every book in one place, your own EPUB and PDF beside four books the circle's writers have published and a series stacked as one card, with tabs for Reading, Want to read and Finished"></td>
-    <td width="50%"><img src="docs/screenshots/book.webp" alt="A published book: its cover, contents, and notes from readers in the circle"></td>
+    <td width="50%"><img src="docs/screenshots/book.webp" alt="A published book, Dracula by Bram Stoker: its cover, contents, and a note from a reader in the circle"></td>
   </tr>
   <tr>
     <td align="center"><em>The Library: the circle's books and your own, in one place.</em></td>

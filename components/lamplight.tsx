@@ -245,6 +245,8 @@ export function BookCover({
     )
   }
   const showText = size === "md" || size === "lg"
+  // A long word ("Frankenstein") is set smaller rather than broken at the cover's edge.
+  const longWord = (title ?? "").split(/\s+/).some((word) => word.length > 10)
   return (
     <span
       aria-hidden="true"
@@ -255,7 +257,7 @@ export function BookCover({
         <>
           <span>
             {kicker ? <span className="mb-3 block text-[11px] uppercase tracking-[0.22em] opacity-80">{kicker}</span> : null}
-            <span className={cn("block font-serif leading-[1.05]", size === "lg" ? "text-[32px]" : "text-[21px]")}>{title}</span>
+            <span className={cn("block font-serif leading-[1.05]", size === "lg" ? "text-[32px]" : longWord ? "text-[17px]" : "text-[21px]")}>{title}</span>
           </span>
           {author ? <span className="font-serif text-[12.5px] italic opacity-85">{author}</span> : null}
         </>
