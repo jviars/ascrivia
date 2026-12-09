@@ -244,7 +244,8 @@ they type; an editor's changes arrive as suggestions for you to accept or reject
 the circle's database, so a restart loses nothing.
 
 **Ask friends to read.** Readers see your latest saved draft as a book, as it grows, and commenters
-leave notes and reactions on the lines. Your notes and research stay yours.
+leave notes and reactions on the lines. Your notes and research stay yours. Or swap: put a piece up
+with what you'd like from a reader, take an offer of someone's piece in return, and read each other's.
 
 **The circle.** A board with threads and replies, sprints to write beside each other, the circle's own
 pages, an activity feed with cheers, and a members list. Everyone in the circle is a friend of

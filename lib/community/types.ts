@@ -526,6 +526,9 @@ export type NotificationKind =
   // Ascrivia was updated to a new version (lib/server/version-note.ts). From the circle's own account, to
   // everyone, linking to Settings → About, which shows what changed.
   | "updated"
+  // A critique swap: an offer on theirs, their offer picked, or notes finished (lib/server/critique-swaps.ts).
+  // Always has a link.
+  | "critique-swap"
 
 export interface Notification extends CloudRecord {
   userId: string

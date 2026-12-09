@@ -154,7 +154,7 @@ async function main() {
     assert.equal(new Set(all).size, all.length)
     for (const kind of ["cheer", "content-removed", "event-starting", "role-changed", "hosting", "apps", "updated"] as NotificationKind[]) assert.ok(!all.includes(kind), `${kind} is never emailed`)
     assert.deepEqual([...wantedKinds({})].sort(), [...all].sort(), "everything until they've chosen")
-    assert.deepEqual([...wantedKinds({ kinds: ["shares"] })], ["share-granted"])
+    assert.deepEqual([...wantedKinds({ kinds: ["shares"] })], ["share-granted", "critique-swap"])
     assert.equal(wantedKinds({ kinds: [] }).size, 0, "none ticked is a choice")
   })
 

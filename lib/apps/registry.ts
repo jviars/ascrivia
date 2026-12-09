@@ -115,7 +115,7 @@ const docs = (id: AppId) => `https://ascrivia.com/docs/apps/${id}/`
 
 /** The kinds of news a writer can choose to hear about by email, in a writer's words. The sending code maps each to notification kinds. */
 export const NOTIFICATION_CHOICES: FieldOption[] = [
-  { value: "shares", label: "Chapters and books shared with me" },
+  { value: "shares", label: "Chapters and books shared with me, and critique swaps" },
   { value: "cowriting", label: "Asked to write in a book together" },
   { value: "shelf", label: "New chapters and new books from writers I follow" },
   { value: "followups", label: "Follow-ups on my submissions" },

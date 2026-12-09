@@ -114,6 +114,10 @@ export async function deleteAccountData(kernel: ForumKernel, userId: string, opt
     // What they said in book clubs, and the clubs they were in. Clubs they started go on without them.
     ["bookClubPosts", { authorId: userId }],
     ["bookClubMembers", { userId }],
+    // Their critique swaps and offers, and swaps they were partnered in.
+    ["critiqueSwaps", { ownerId: userId }],
+    ["critiqueSwaps", { partnerId: userId }],
+    ["critiqueOffers", { fromId: userId }],
     ["siteRoles", { userId }],
     ["feedback", { userId }],
     // The owner's spare keys, if they had them.
@@ -123,6 +127,8 @@ export async function deleteAccountData(kernel: ForumKernel, userId: string, opt
     // Whether they hid the first-run guide, and the steps they did.
     ["gettingStarted", { id: userId }],
   ]
+  // Offers others made on their swaps.
+  for (const swap of await db.find<CloudRecord>("critiqueSwaps", { ownerId: userId })) await take("critiqueOffers", { swapId: swap.id })
   for (const [collection, match] of theirs) await take(collection, match)
   await removeRecords(db, { collection: "users", id: userId }, removals)
 

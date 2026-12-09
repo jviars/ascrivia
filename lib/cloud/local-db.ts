@@ -72,6 +72,10 @@ export const CLOUD_COLLECTIONS = [
   "bookClubs",
   "bookClubMembers",
   "bookClubPosts",
+  // Critique swaps the circle's writers put up, and the offers on them (lib/server/critique-swaps.ts). Only
+  // the server reads them.
+  "critiqueSwaps",
+  "critiqueOffers",
 ] as const
 
 export type CloudCollection = (typeof CLOUD_COLLECTIONS)[number]

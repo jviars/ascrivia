@@ -15,6 +15,7 @@ import type { Notification, NotificationKind } from "./types"
 export const LUCY_KINDS: ReadonlySet<NotificationKind> = new Set<NotificationKind>([
   "co-writer-granted",
   "share-granted",
+  "critique-swap",
   "submission-follow-up",
   "new-chapter",
   "new-book",
@@ -50,6 +51,8 @@ export function notificationHref(notification: Pick<Notification, "kind" | "link
       return CIRCLE_HREF
     case "role-changed":
       return "/settings?tab=people"
+    case "critique-swap":
+      return "/community/swaps"
     case "submission-follow-up":
       return "/submissions"
     case "hosting":

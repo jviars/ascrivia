@@ -2,7 +2,7 @@
 
 import { useState } from "react"
 import Link from "next/link"
-import { BookOpen, CalendarClock, Timer, UserPlus } from "lucide-react"
+import { ArrowLeftRight, BookOpen, CalendarClock, Timer, UserPlus, Users } from "lucide-react"
 import { Panel } from "@/components/community/community-shell"
 import { PlanSprintDialog } from "@/components/community/sprints"
 import { UserAvatar } from "@/components/community/user-avatar"
@@ -131,6 +131,32 @@ export function CirclePagesPanel() {
   )
 }
 
+// Things to do with the circle's other writers: swap pages for notes, read a book together.
+export function CircleTogetherPanel() {
+  const links = [
+    { href: "/community/swaps", icon: ArrowLeftRight, label: "Critique swaps", note: "Read someone's pages, and they read yours" },
+    { href: "/library/clubs", icon: Users, label: "Book clubs", note: "Read a book together, a chapter at a time" },
+  ]
+  return (
+    <Panel>
+      <h2 className="mb-2 text-[15px] font-semibold">Together</h2>
+      <ul className="m-0 list-none space-y-1 p-0">
+        {links.map((link) => (
+          <li key={link.href}>
+            <Link href={link.href} className="-mx-2 flex min-h-11 items-start gap-2.5 rounded-lg px-2 py-1.5 hover:bg-secondary">
+              <link.icon className="mt-0.5 h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
+              <span className="min-w-0">
+                <span className="block text-sm font-medium">{link.label}</span>
+                <span className="block text-xs text-muted-foreground">{link.note}</span>
+              </span>
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </Panel>
+  )
+}
+
 // For the owner and co-owners: a way to bring a friend in.
 export function CircleInviteNote() {
   const { admin } = useCircleAccess()
@@ -155,6 +181,7 @@ export function CircleSidebar() {
     <aside className="flex min-w-0 flex-col gap-5">
       <CircleMembersPanel />
       <CircleSprintsPanel />
+      <CircleTogetherPanel />
       <CirclePagesPanel />
       <CircleInviteNote />
     </aside>

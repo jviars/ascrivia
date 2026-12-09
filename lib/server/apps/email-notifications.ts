@@ -30,7 +30,7 @@ const APP = "email-notifications" as const
 
 /** Which notifications each choice on the writer's page covers. A notification of any other kind is never emailed. */
 export const CHOICE_KINDS: Record<string, NotificationKind[]> = {
-  shares: ["share-granted"],
+  shares: ["share-granted", "critique-swap"],
   cowriting: ["co-writer-granted"],
   shelf: ["new-chapter", "new-book"],
   followups: ["submission-follow-up"],
