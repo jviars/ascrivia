@@ -358,6 +358,18 @@ async function main() {
     assert.deepEqual(filterLibrary(items, { tab: "all", sort: "added", ...NO_FILTERS, query: "wolf" }).length, 5, "a series' name finds its books")
   })
 
+  await test("Listen's voice files are only ever the pinned ones, checked by size and hash", async () => {
+    const { isVoiceFileName, VOICE_FILES, voiceFileUrl } = await import("../lib/read-aloud/voice-files")
+    const { fetchVoiceFile } = await import("../lib/server/voice-files")
+    for (const name of ["../paradee.onnx", "paradee.onnx/x", "constructor", "", "PARADEE.ONNX"]) assert.equal(isVoiceFileName(name), false, name)
+    assert.equal(voiceFileUrl("paradee.onnx"), `/api/voice/paradee.onnx?v=${VOICE_FILES["paradee.onnx"].sha256.slice(0, 12)}`)
+    const answering = (bytes: Uint8Array) => (async () => new Response(bytes as BodyInit)) as typeof fetch
+    const size = VOICE_FILES["paradee.json"].bytes
+    await assert.rejects(fetchVoiceFile("paradee.json", answering(new Uint8Array(size))), /isn't the file it should be/, "same size, other bytes")
+    await assert.rejects(fetchVoiceFile("paradee.json", answering(new Uint8Array(size + 1))), /bigger than it should be/)
+    await assert.rejects(fetchVoiceFile("paradee.json", (async () => new Response("gone", { status: 404 })) as typeof fetch), /answered 404/)
+  })
+
   const failed = results.filter((result) => result.error)
   for (const result of results) console.log(`${result.error ? "FAIL" : "pass"}  ${result.name}${result.error ? `\n      ${result.error}` : ""}`)
   console.log(`\n${results.length - failed.length}/${results.length} passed`)

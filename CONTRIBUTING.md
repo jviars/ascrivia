@@ -27,8 +27,8 @@ npm test
   serving while the new one brings the database up to date. [deploy/README.md](deploy/README.md#releasing)
   says more.
 - A default for any new setting, so circles keep starting without anyone adding a variable.
-- The writing stays in the circle: no AI features, and nothing that sends a circle's writing
-  anywhere its owner didn't choose.
+- The writing stays in the circle: no AI writes or changes anyone's words, no writing is given to
+  an AI service, and nothing sends a circle's writing anywhere its owner didn't choose.
 
 ## License
 

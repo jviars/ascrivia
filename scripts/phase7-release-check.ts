@@ -1773,9 +1773,11 @@ const runSiteAddressTests = async (): Promise<SectionSummary> => {
       assert.ok(policy.includes("object-src 'none'"))
       // Sign-in and the writing rooms are on the page's own address, and nothing else is reached.
       assert.ok(policy.includes("connect-src 'self' wss://our-circle.up.railway.app;"), policy)
-      for (const gone of ["supabase.co", "paddle.com", "cloudflareinsights.com", "challenges.cloudflare.com", "127.0.0.1", "unsafe-eval"]) {
+      for (const gone of ["supabase.co", "paddle.com", "cloudflareinsights.com", "challenges.cloudflare.com", "127.0.0.1", "'unsafe-eval'"]) {
         assert.ok(!policy.includes(gone), `${gone} in ${policy}`)
       }
+      // WebAssembly may compile, for Listen's voice on the device, and that's all: no eval of scripts.
+      assert.ok(policy.includes("script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval';"), policy)
       assert.ok(!(live["Permissions-Policy"] ?? "").includes("paddle"), live["Permissions-Policy"])
       assert.ok((live["Permissions-Policy"] ?? "").includes("payment=()"))
     }),

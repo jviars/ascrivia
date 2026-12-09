@@ -1,6 +1,6 @@
 // pdf.js, loaded in the browser only when a PDF is added or opened: it's big, and only needed then.
-// Its worker parses the file away from the page. WebAssembly stays off: the site's security policy doesn't
-// allow it, and pdf.js does without (only a rare kind of picture, JPEG 2000, may not show).
+// Its worker parses the file away from the page. pdf.js is given no WebAssembly to load, and does without
+// (only a rare kind of picture, JPEG 2000, may not show).
 
 import type { PDFDocumentProxy } from "pdfjs-dist"
 

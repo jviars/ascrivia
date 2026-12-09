@@ -1,14 +1,16 @@
 "use client"
 
-import { useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react"
+import { useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type RefObject } from "react"
 import { flushSync } from "react-dom"
-import { Check, Heart, Hourglass, Laugh, List, MessageSquareQuote, CircleHelp, Search, X, type LucideIcon } from "lucide-react"
+import { Check, ChevronLeft, ChevronRight, Headphones, Heart, Hourglass, Laugh, List, MessageSquareQuote, CircleHelp, Pause, Play, Search, Square, X, type LucideIcon } from "lucide-react"
 import { normalizeAnchorText } from "@/lib/comment-utils"
 import type { ReactionKind } from "@/lib/community/types"
 import { markSearchHit, searchBook, SEARCH_LIMIT, SEARCH_MIN, type ReaderSearchHit } from "@/lib/reader-search"
 import { cn } from "@/lib/utils"
 import type { QuillProject } from "@/lib/project-types"
 import { remotePlace, type LibraryPlace } from "@/components/library/use-library-place"
+import { RATES, useSpeech } from "@/components/read-aloud-speech"
+import { lightSentence, pageOf, pageSentences } from "@/components/reader/listen"
 import { startTurn, turnPage, type PageTurn } from "@/components/reader/page-turn"
 import { ThemeRow } from "@/components/reader/theme-row"
 import {
@@ -69,7 +71,7 @@ const REACTIONS: { kind: ReactionKind; label: string; icon: LucideIcon }[] = [
   { kind: "slow", label: "Dragging", icon: Hourglass },
 ]
 
-type ReaderPanel = "toc" | "appearance" | "notes" | "search" | null
+type ReaderPanel = "toc" | "appearance" | "notes" | "search" | "listen" | null
 
 const READER_FONT_TILES: { id: ReaderFont; label: string; className?: string }[] = [
   { id: "serif", label: "Serif" },
@@ -107,6 +109,14 @@ const highlightQuotes = (html: string, quotes: string[]): string => {
   return root.innerHTML
 }
 
+// Waits until the flow shows a chapter just chosen, or two seconds at most.
+const chapterShown = (flowRef: RefObject<HTMLDivElement | null>, chapterId: string) =>
+  new Promise<void>((resolve) => {
+    const started = performance.now()
+    const check = () => (flowRef.current?.dataset.chapterId === chapterId || performance.now() - started > 2000 ? resolve() : requestAnimationFrame(check))
+    requestAnimationFrame(check)
+  })
+
 function ReaderFlow({
   chapter,
   pageIndex,
@@ -115,6 +125,7 @@ function ReaderFlow({
   onPageCount,
   seek,
   onMark,
+  flowRef,
 }: {
   chapter: ReaderChapter
   pageIndex: number
@@ -124,9 +135,10 @@ function ReaderFlow({
   // While non-zero, each measure hears which page the search match marked in the chapter is on.
   seek: number
   onMark: (page: number) => void
+  // The flow itself, for Listen to find the page's sentences in.
+  flowRef: RefObject<HTMLDivElement | null>
 }) {
   const measureRef = useRef<HTMLDivElement>(null)
-  const flowRef = useRef<HTMLDivElement>(null)
   const [pageWidth, setPageWidth] = useState(0)
 
   useLayoutEffect(() => {
@@ -161,13 +173,14 @@ function ReaderFlow({
       observer.disconnect()
       flow.removeEventListener("load", measure, true)
     }
-  }, [chapter.html, chapter.id, font, fontSize, onPageCount, seek, onMark])
+  }, [chapter.html, chapter.id, flowRef, font, fontSize, onPageCount, seek, onMark])
 
   return (
     <div className="e-reader-frame">
       <div ref={measureRef} className="e-reader-measure">
         <div
           ref={flowRef}
+          data-chapter-id={chapter.id}
           className={cn("e-reader-flow", font === "sans" && "e-reader-flow-sans", font === "page" && "e-reader-flow-page")}
           style={{
             fontSize: `${fontSize}px`,
@@ -590,6 +603,121 @@ export function EReader(props: EReaderProps) {
     setPageIndex(located.pageIndex)
   }
 
+  // Listen: the book read aloud from the page the reader is on, a sentence at a time and lit as it's
+  // read, turning the pages and going on into the next chapter. A page the reader turns to themselves
+  // while it reads is where it carries on from.
+  const speech = useSpeech()
+  const { say, stop: silence } = speech
+  const flowRef = useRef<HTMLDivElement>(null)
+  const [listening, setListening] = useState<"idle" | "playing" | "paused">("idle")
+  const [listenPlace, setListenPlace] = useState<{ index: number; count: number } | null>(null)
+  const listenRunRef = useRef(0)
+  // The page reading last turned to, so a turn it didn't make is told apart.
+  const listenAtRef = useRef<{ chapterIndex: number; pageIndex: number } | null>(null)
+  const sentenceRef = useRef(0)
+  const placeRef = useRef({ chapterIndex, pageIndex })
+  placeRef.current = { chapterIndex, pageIndex }
+
+  const stopListening = useCallback(() => {
+    listenRunRef.current += 1
+    silence()
+    listenAtRef.current = null
+    setListening("idle")
+    setListenPlace(null)
+    lightSentence(null)
+  }, [silence])
+
+  // Reads from sentence `from` of the chapter on the page, or (null) from the first on the page.
+  const listenFrom = useCallback(
+    (from: number | null) => {
+      silence()
+      listenRunRef.current += 1
+      const run = listenRunRef.current
+      setListening("playing")
+      listenAtRef.current = placeRef.current
+      const readOn = async () => {
+        let index = from
+        for (;;) {
+          if (run !== listenRunRef.current) return
+          const flow = flowRef.current
+          if (!flow) return stopListening()
+          const sentences = pageSentences(flow)
+          if (index === null) {
+            const page = placeRef.current.pageIndex
+            index = sentences.findIndex((sentence) => pageOf(sentence.range, flow) >= page)
+            if (index < 0) index = sentences.length
+          }
+          if (index >= sentences.length) {
+            // The chapter is read: on into the next, once it's on the page.
+            const next = placeRef.current.chapterIndex + 1
+            const nextChapter = book.chapters[next]
+            if (!nextChapter) return stopListening()
+            listenAtRef.current = { chapterIndex: next, pageIndex: 0 }
+            touchedRef.current = true
+            preferLastPageRef.current = false
+            setSeek(0)
+            setChapterIndex(next)
+            setPageIndex(0)
+            await chapterShown(flowRef, nextChapter.id)
+            index = 0
+            continue
+          }
+          const sentence = sentences[index]
+          const page = pageOf(sentence.range, flow)
+          if (page !== placeRef.current.pageIndex) {
+            listenAtRef.current = { chapterIndex: placeRef.current.chapterIndex, pageIndex: page }
+            touchedRef.current = true
+            setPageIndex(page)
+          }
+          sentenceRef.current = index
+          lightSentence(sentence.range)
+          setListenPlace({ index: index + 1, count: sentences.length })
+          const done = await say(
+            sentence.text,
+            sentences.slice(index + 1, index + 3).map((entry) => entry.text),
+          )
+          if (run !== listenRunRef.current) return
+          if (!done) return stopListening()
+          index += 1
+        }
+      }
+      void readOn()
+    },
+    [book.chapters, say, silence, stopListening],
+  )
+
+  // A page the reader turned to while it reads: it carries on from the top of that page.
+  useEffect(() => {
+    if (listening === "idle") return
+    const at = listenAtRef.current
+    if (at && at.chapterIndex === chapterIndex && at.pageIndex === pageIndex) return
+    if (listening === "paused") stopListening()
+    else listenFrom(null)
+  }, [chapterIndex, pageIndex, listening, listenFrom, stopListening])
+
+  // Closing the book stops it; the voice itself stops with the page (components/read-aloud-speech.ts).
+  useEffect(
+    () => () => {
+      listenRunRef.current += 1
+      lightSentence(null)
+    },
+    [],
+  )
+
+  const startListening = () => {
+    speech.prime()
+    if (listening === "paused") {
+      speech.resume()
+      setListening("playing")
+      return
+    }
+    listenFrom(null)
+  }
+  const pauseListening = () => {
+    speech.pause()
+    setListening("paused")
+  }
+
   const saveNote = async () => {
     if (!onAddNote || !chapter || chapter.kind !== "chapter" || !noteText.trim()) return
     setSavingNote(true)
@@ -644,6 +772,7 @@ export function EReader(props: EReaderProps) {
           onPageCount={handlePageCount}
           seek={seek}
           onMark={handleMark}
+          flowRef={flowRef}
         />
       ) : (
         <div className="e-reader-empty">This project has nothing to read yet.</div>
@@ -683,6 +812,16 @@ export function EReader(props: EReaderProps) {
               aria-label={`Comments${chapterNotes.length > 0 ? `, ${chapterNotes.length} on this chapter` : ""}`}
             >
               <MessageSquareQuote className="h-5 w-5" />
+            </button>
+          ) : null}
+          {speech.supported ? (
+            <button
+              type="button"
+              className={cn("e-reader-round", (panel === "listen" || listening !== "idle") && "is-active")}
+              onClick={() => togglePanel("listen")}
+              aria-label={listening === "idle" ? "Listen" : "Listening"}
+            >
+              <Headphones className="h-5 w-5" />
             </button>
           ) : null}
           <button
@@ -789,6 +928,58 @@ export function EReader(props: EReaderProps) {
             ))}
           </ul>
         </nav>
+      ) : null}
+
+      {panel === "listen" && chromeVisible ? (
+        <div data-reader-chrome="true" className="e-reader-panel e-reader-listen" aria-label="Listen">
+          <h2>Listen</h2>
+          <div className="e-reader-listen-controls">
+            <button type="button" aria-label="Previous sentence" disabled={listening === "idle"} onClick={() => listenFrom(Math.max(0, sentenceRef.current - 1))}>
+              <ChevronLeft className="h-5 w-5" />
+            </button>
+            {listening === "playing" ? (
+              <button type="button" className="is-main" aria-label="Pause" onClick={pauseListening}>
+                <Pause className="h-5 w-5" />
+              </button>
+            ) : (
+              <button type="button" className="is-main" aria-label={listening === "paused" ? "Resume" : "Read from this page"} onClick={startListening}>
+                <Play className="h-5 w-5" />
+              </button>
+            )}
+            <button type="button" aria-label="Next sentence" disabled={listening === "idle"} onClick={() => listenFrom(sentenceRef.current + 1)}>
+              <ChevronRight className="h-5 w-5" />
+            </button>
+            <button type="button" aria-label="Stop" disabled={listening === "idle"} onClick={stopListening}>
+              <Square className="h-4 w-4" />
+            </button>
+          </div>
+          <p className="e-reader-listen-place" aria-live="polite">
+            {listenPlace ? `Sentence ${listenPlace.index} of ${listenPlace.count} in this chapter` : "From the top of this page, on through the book."}
+          </p>
+          {speech.note ? <p className="e-reader-note-hint">{speech.note}</p> : null}
+          <div className="e-reader-listen-options">
+            <label>
+              <span>Voice</span>
+              <select value={speech.voiceId} onChange={(event) => speech.setVoiceId(event.target.value)}>
+                {speech.voices.map((voice) => (
+                  <option key={voice.id || "default"} value={voice.id}>
+                    {voice.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              <span>Speed</span>
+              <select value={speech.rate} onChange={(event) => speech.setRate(event.target.value)}>
+                {RATES.map((value) => (
+                  <option key={value} value={value}>
+                    {value}×
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+        </div>
       ) : null}
 
       {panel === "notes" && chromeVisible ? (

@@ -25,6 +25,8 @@ export default defineConfig([
       "out/**",
       "build/**",
       "next-env.d.ts",
+      // Copied unchanged from Chickadee (lib/read-aloud/vendor/README.md).
+      "lib/read-aloud/vendor/**",
     ],
   },
 ]);

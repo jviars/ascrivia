@@ -1,8 +1,8 @@
 "use client"
 
-// Read aloud: the page read in the device's own voices, a sentence at a time from the cursor,
-// with the sentence being read lit on the page. Hearing a page is the surest way to catch a missing
-// word or a sentence that trips. It uses the browser's speech synthesis, so nothing is sent anywhere.
+// Read aloud: the page read a sentence at a time from the cursor, with the sentence being read lit on
+// the page. Hearing a page is the surest way to catch a missing word or a sentence that trips. The voice
+// (components/read-aloud-speech.ts) reads on this device, so nothing is sent anywhere.
 
 import { useCallback, useEffect, useRef, useState } from "react"
 import { Extension, type Editor } from "@tiptap/core"
@@ -13,7 +13,7 @@ import { ChevronLeft, ChevronRight, Headphones, Pause, Play, Square } from "luci
 import { Button } from "@/components/ui/button"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { readLocalStorage } from "@/lib/brand"
+import { RATES, useSpeech } from "@/components/read-aloud-speech"
 import { sentenceSpans } from "@/lib/revision-pass"
 import { cn } from "@/lib/utils"
 
@@ -84,53 +84,14 @@ const sentencesOf = (doc: ProseMirrorNode): Sentence[] => {
   return sentences
 }
 
-const RATES = ["0.8", "0.9", "1", "1.15", "1.3", "1.5"]
-const VOICE_KEY = "ascrivia.read-aloud.voice"
-const RATE_KEY = "ascrivia.read-aloud.rate"
-
-const remember = (key: string, value: string) => {
-  try {
-    window.localStorage.setItem(key, value)
-  } catch {
-    // Not remembered in a private window.
-  }
-}
-
-const speechAvailable = () => typeof window !== "undefined" && "speechSynthesis" in window && typeof SpeechSynthesisUtterance !== "undefined"
-
 export function ReadAloudControl({ editor, className }: { editor: Editor | null; className?: string }) {
-  const [supported, setSupported] = useState(false)
+  const speech = useSpeech()
+  const { say, stop: silence } = speech
   const [open, setOpen] = useState(false)
   const [state, setState] = useState<"idle" | "playing" | "paused">("idle")
-  const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([])
-  const [voiceUri, setVoiceUri] = useState("")
-  const [rate, setRate] = useState("1")
   const [position, setPosition] = useState<{ index: number; count: number } | null>(null)
   // Bumped whenever reading stops or jumps, so a sentence that finishes late doesn't move on.
   const runRef = useRef(0)
-  const settingsRef = useRef({ voiceUri: "", rate: "1" })
-  settingsRef.current = { voiceUri, rate }
-
-  useEffect(() => {
-    if (!speechAvailable()) return
-    setSupported(true)
-    setVoiceUri(readLocalStorage(VOICE_KEY) ?? "")
-    setRate(readLocalStorage(RATE_KEY) ?? "1")
-    const load = () => {
-      const list = window.speechSynthesis.getVoices()
-      const language = (document.documentElement.lang || navigator.language || "en").slice(0, 2).toLowerCase()
-      // The page's language first, then the rest; the device's own voices before network ones.
-      const sorted = [...list].sort((left, right) => {
-        const leftMatch = left.lang.toLowerCase().startsWith(language) ? 0 : 1
-        const rightMatch = right.lang.toLowerCase().startsWith(language) ? 0 : 1
-        return leftMatch - rightMatch || Number(right.localService) - Number(left.localService) || left.name.localeCompare(right.name)
-      })
-      setVoices(sorted)
-    }
-    load()
-    window.speechSynthesis.addEventListener("voiceschanged", load)
-    return () => window.speechSynthesis.removeEventListener("voiceschanged", load)
-  }, [])
 
   const setHighlight = useCallback(
     (range: { from: number; to: number } | null) => {
@@ -142,67 +103,59 @@ export function ReadAloudControl({ editor, className }: { editor: Editor | null;
 
   const stop = useCallback(() => {
     runRef.current += 1
-    if (speechAvailable()) window.speechSynthesis.cancel()
+    silence()
     setState("idle")
     setPosition(null)
     setHighlight(null)
-  }, [setHighlight])
+  }, [setHighlight, silence])
 
   // Reads the sentence that starts at or after `from`, then the next, to the end of the page.
   const readFrom = useCallback(
     (from: number) => {
-      if (!editor || editor.isDestroyed || !speechAvailable()) return
+      if (!editor || editor.isDestroyed) return
+      silence()
       runRef.current += 1
       const run = runRef.current
-      window.speechSynthesis.cancel()
-
-      const speakNext = (at: number) => {
-        if (run !== runRef.current || editor.isDestroyed) return
-        const sentences = sentencesOf(editor.state.doc)
-        const index = sentences.findIndex((sentence) => sentence.to > at)
-        if (index < 0) {
-          stop()
-          return
-        }
-        const sentence = sentences[index]
-        setPosition({ index: index + 1, count: sentences.length })
-        setHighlight({ from: sentence.from, to: sentence.to })
-        // Keep the sentence in view.
-        try {
-          const dom = editor.view.domAtPos(sentence.from).node
-          const element = dom instanceof HTMLElement ? dom : dom.parentElement
-          element?.scrollIntoView({ block: "nearest", behavior: "smooth" })
-        } catch {
-          // Positions can shift while reading; the next sentence scrolls instead.
-        }
-        const utterance = new SpeechSynthesisUtterance(sentence.text)
-        const voice = window.speechSynthesis.getVoices().find((entry) => entry.voiceURI === settingsRef.current.voiceUri)
-        if (voice) {
-          utterance.voice = voice
-          utterance.lang = voice.lang
-        }
-        utterance.rate = Number(settingsRef.current.rate) || 1
-        utterance.onend = () => {
+      setState("playing")
+      const readOn = async () => {
+        let at = from
+        for (;;) {
+          if (run !== runRef.current || editor.isDestroyed) return
+          const sentences = sentencesOf(editor.state.doc)
+          const index = sentences.findIndex((sentence) => sentence.to > at)
+          if (index < 0) return stop()
+          const sentence = sentences[index]
+          setPosition({ index: index + 1, count: sentences.length })
+          setHighlight({ from: sentence.from, to: sentence.to })
+          // Keep the sentence in view.
+          try {
+            const dom = editor.view.domAtPos(sentence.from).node
+            const element = dom instanceof HTMLElement ? dom : dom.parentElement
+            element?.scrollIntoView({ block: "nearest", behavior: "smooth" })
+          } catch {
+            // Positions can shift while reading; the next sentence scrolls instead.
+          }
+          const done = await say(
+            sentence.text,
+            sentences.slice(index + 1, index + 3).map((next) => next.text),
+          )
+          if (run !== runRef.current) return
+          if (!done) return stop()
           // The sentence may have moved while it was read: carry on after where it is now.
           const range = readAloudKey.getState(editor.state)
-          speakNext(range ? range.to : sentence.to)
+          at = range ? range.to : sentence.to
         }
-        utterance.onerror = (event) => {
-          if (event.error === "interrupted" || event.error === "canceled") return
-          stop()
-        }
-        window.speechSynthesis.speak(utterance)
-        setState("playing")
       }
-      speakNext(from)
+      void readOn()
     },
-    [editor, setHighlight, stop],
+    [editor, say, setHighlight, silence, stop],
   )
 
   const play = () => {
     if (!editor) return
+    speech.prime()
     if (state === "paused") {
-      window.speechSynthesis.resume()
+      speech.resume()
       setState("playing")
       return
     }
@@ -213,7 +166,7 @@ export function ReadAloudControl({ editor, className }: { editor: Editor | null;
   }
 
   const pause = () => {
-    window.speechSynthesis.pause()
+    speech.pause()
     setState("paused")
   }
 
@@ -237,7 +190,7 @@ export function ReadAloudControl({ editor, className }: { editor: Editor | null;
     return () => window.removeEventListener("keydown", onKey)
   }, [state, stop])
 
-  if (!supported) return null
+  if (!speech.supported) return null
   const active = state !== "idle"
 
   return (
@@ -261,7 +214,7 @@ export function ReadAloudControl({ editor, className }: { editor: Editor | null;
       </PopoverTrigger>
       <PopoverContent align="end" className="w-[300px] p-3" onOpenAutoFocus={(event) => event.preventDefault()} onInteractOutside={(event) => active && event.preventDefault()}>
         <p className="text-sm font-semibold">Read aloud</p>
-        <p className="text-[12px] text-muted-foreground">From the cursor, in your device&rsquo;s voices. Escape stops.</p>
+        <p className="text-[12px] text-muted-foreground">From the cursor. Escape stops.</p>
         <div className="mt-3 flex items-center justify-center gap-1.5">
           <Button variant="ghost" size="icon" className="h-9 w-9" aria-label="Previous sentence" disabled={!active} onClick={() => skip(-1)}>
             <ChevronLeft />
@@ -285,34 +238,21 @@ export function ReadAloudControl({ editor, className }: { editor: Editor | null;
         <p className="mt-1 text-center text-[11.5px] tabular-nums text-muted-foreground" aria-live="polite">
           {position ? `Sentence ${position.index} of ${position.count}` : " "}
         </p>
+        {speech.note ? <p className="mt-1 text-center text-[11.5px] text-muted-foreground">{speech.note}</p> : null}
         <div className="mt-2 grid grid-cols-[1fr_auto] gap-2">
-          <Select
-            value={voiceUri || "default"}
-            onValueChange={(value) => {
-              const next = value === "default" ? "" : value
-              setVoiceUri(next)
-              remember(VOICE_KEY, next)
-            }}
-          >
+          <Select value={speech.voiceId || "default"} onValueChange={(value) => speech.setVoiceId(value === "default" ? "" : value)}>
             <SelectTrigger className="h-9 text-xs" aria-label="Voice">
               <SelectValue placeholder="Voice" />
             </SelectTrigger>
             <SelectContent className="max-h-72">
-              <SelectItem value="default">Device default</SelectItem>
-              {voices.map((voice) => (
-                <SelectItem key={voice.voiceURI} value={voice.voiceURI}>
-                  {voice.name} <span className="text-muted-foreground">({voice.lang})</span>
+              {speech.voices.map((voice) => (
+                <SelectItem key={voice.id || "default"} value={voice.id || "default"}>
+                  {voice.label}
                 </SelectItem>
               ))}
             </SelectContent>
           </Select>
-          <Select
-            value={rate}
-            onValueChange={(value) => {
-              setRate(value)
-              remember(RATE_KEY, value)
-            }}
-          >
+          <Select value={speech.rate} onValueChange={speech.setRate}>
             <SelectTrigger className="h-9 w-[76px] text-xs" aria-label="Speed">
               <SelectValue />
             </SelectTrigger>
@@ -325,7 +265,7 @@ export function ReadAloudControl({ editor, className }: { editor: Editor | null;
             </SelectContent>
           </Select>
         </div>
-        <p className="mt-2 text-[11px] text-muted-foreground">A new speed or voice starts with the next sentence.</p>
+        <p className="mt-2 text-[11px] text-muted-foreground">Every voice here reads on this device. A new voice starts with the next sentence.</p>
       </PopoverContent>
     </Popover>
   )

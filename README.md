@@ -77,7 +77,7 @@ Walden.
     <td colspan="2"><img src="docs/screenshots/apps.webp" alt="Settings, Apps: email, notifications, automations and chat, each off until the owner turns it on"></td>
   </tr>
   <tr>
-    <td colspan="2" align="center"><em>Settings → Apps, as the owner sees it: every app is off until you turn it on, and none of them is AI.</em></td>
+    <td colspan="2" align="center"><em>Settings → Apps, as the owner sees it: every app is off until you turn it on, and none of them gives anyone's writing to an AI service.</em></td>
   </tr>
 </table>
 

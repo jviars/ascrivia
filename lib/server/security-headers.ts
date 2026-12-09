@@ -25,12 +25,14 @@ export interface PageAddress {
 }
 
 // The Content Security Policy for a page. Writing rooms are WebSockets on the page's own address
-// (/collab/), so connections go there and nowhere else.
+// (/collab/), so connections go there and nowhere else. WebAssembly may run ('wasm-unsafe-eval' lets a
+// page compile it, and nothing else: no eval of scripts) for Listen's Paradee voice, which runs on the
+// device (lib/read-aloud/paradee.worker.ts).
 export function contentSecurityPolicy({ host, https, dev = false }: Pick<PageAddress, "host" | "https" | "dev">): string {
   const rooms = `${https ? "wss:" : "ws:"}//${host}`
   return [
     "default-src 'self'",
-    `script-src 'self' 'unsafe-inline'${dev ? " 'unsafe-eval'" : ""}`,
+    `script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'${dev ? " 'unsafe-eval'" : ""}`,
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data: blob: https:",
     "font-src 'self' data: blob:",

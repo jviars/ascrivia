@@ -54,7 +54,7 @@ export default function AboutSection() {
       <SettingsSection title="Where your writing lives">
         <SettingRow
           label="In this circle’s own database"
-          description="On the Railway account of whoever set the circle up. Nothing goes to Ascrivia’s maker, and no AI is given anyone’s writing."
+          description="On the Railway account of whoever set the circle up. Nothing goes to Ascrivia’s maker. No AI writes or changes anyone’s words, and no writing is given to an AI service."
         >
           <Button variant="outline" className="min-h-11" asChild>
             <Link href="/about#where-your-writing-lives">Read more</Link>

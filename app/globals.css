@@ -3319,6 +3319,81 @@ button.e-reader-float-place:hover {
   color: var(--reader-muted);
 }
 
+/* Listen in the reader (components/e-reader.tsx): its buttons, voice and speed, and the sentence being read. */
+.e-reader-listen-controls {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+}
+
+.e-reader-panel .e-reader-listen-controls button {
+  width: 2.5rem;
+  height: 2.5rem;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  padding: 0;
+}
+
+.e-reader-panel .e-reader-listen-controls button:not(.is-main):hover:not(:disabled) {
+  background: var(--reader-chip);
+}
+
+.e-reader-panel .e-reader-listen-controls button.is-main {
+  width: 3rem;
+  height: 3rem;
+  background: var(--reader-fg);
+  color: var(--reader-bg);
+}
+
+.e-reader-panel .e-reader-listen-controls button:disabled {
+  opacity: 0.35;
+}
+
+.e-reader-listen-place {
+  margin: 0.35rem 0 0;
+  text-align: center;
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--reader-muted);
+}
+
+.e-reader-listen-options {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.5rem;
+  margin-top: 0.85rem;
+}
+
+.e-reader-listen-options label {
+  display: grid;
+  gap: 0.3rem;
+  font-size: 0.7rem;
+  color: var(--reader-muted);
+}
+
+.e-reader-listen-options select {
+  min-width: 0;
+  border: 1px solid var(--reader-line);
+  border-radius: 0.65rem;
+  background: var(--reader-chip);
+  color: var(--reader-fg);
+  padding: 0.5rem 0.55rem;
+  font-size: 0.85rem;
+}
+
+/* The accent's color as a tint, written out: a highlight doesn't reliably see the reader's variables. */
+.e-reader-flow::highlight(read-aloud),
+.e-reader-flow ::highlight(read-aloud) {
+  background-color: rgb(185 80 42 / 0.22);
+}
+
+.e-reader-night .e-reader-flow::highlight(read-aloud),
+.e-reader-night .e-reader-flow ::highlight(read-aloud) {
+  background-color: rgb(224 126 85 / 0.32);
+}
+
 .e-reader-theme-row,
 .e-reader-font-row,
 .e-reader-size-row {

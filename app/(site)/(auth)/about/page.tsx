@@ -60,7 +60,7 @@ export default function AboutPage() {
           <li>Everything written here, with its notes, images and messages, is kept in this circle’s own database, on the Railway account of whoever set it up. They look after it, including its backups.</li>
           <li>Nothing goes to Ascrivia’s maker. Joshua Viars never hosts, sees or backs up anything in this circle.</li>
           <li>There are no analytics and no ads.</li>
-          <li>No AI is given anyone’s writing.</li>
+          <li>No AI writes or changes anyone’s words, and no writing is given to an AI service.</li>
           <li>Your writing stays yours. Download a backup of any project from Your Projects whenever you like.</li>
         </ul>
       </Section>
