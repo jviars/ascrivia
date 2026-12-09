@@ -4500,6 +4500,46 @@ button.e-reader-float-place:hover {
   left: max(1rem, env(safe-area-inset-left));
 }
 
+/* Lucy on the desk (components/lucy/desk-lucy.tsx), in the corner beside a companion if there is one.
+   Off phones' narrow pages, where she'd sit on the words. */
+.desk-lucy {
+  position: fixed;
+  right: max(1.25rem, env(safe-area-inset-right));
+  bottom: 2.6rem;
+  z-index: 39;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  cursor: pointer;
+  filter: drop-shadow(0 4px 6px rgb(0 0 0 / 0.14));
+  transition: opacity 0.3s ease;
+}
+
+.desk-lucy.is-beside-companion {
+  right: calc(max(1rem, env(safe-area-inset-right)) + 10.5rem);
+}
+
+[data-lucy-visiting] .desk-lucy {
+  opacity: 0;
+  pointer-events: none;
+}
+
+@media (max-width: 767px) {
+  .desk-lucy {
+    display: none;
+  }
+}
+
+/* Asleep in the reader's corner, under the page's last line. */
+.reader-lucy {
+  position: absolute;
+  right: max(0.9rem, env(safe-area-inset-right));
+  bottom: max(0.55rem, env(safe-area-inset-bottom));
+  z-index: 1;
+  opacity: 0.9;
+  pointer-events: none;
+}
+
 .companion-sprite {
   width: 100%;
   height: 100%;

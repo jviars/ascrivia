@@ -36,6 +36,7 @@ import { remotePlace, type LibraryPlace } from "@/components/library/use-library
 import { RATES, useSpeech } from "@/components/read-aloud-speech"
 import { lightSentence, pageOf, pageSentences, resumeAt } from "@/components/reader/listen"
 import { lightMarks, pageOpening, quoteFinder } from "@/components/reader/marks"
+import { ReaderLucy } from "@/components/lucy/desk-lucy"
 import { startTurn, turnPage, type PageTurn } from "@/components/reader/page-turn"
 import { ThemeRow } from "@/components/reader/theme-row"
 import {
@@ -1065,6 +1066,7 @@ export function EReader(props: EReaderProps) {
       </p>
 
       {bookmarkHere ? <span className="e-reader-ribbon" aria-hidden="true" /> : null}
+      {chromeVisible ? null : <ReaderLucy night={preferences.theme === "night"} listening={listening === "playing"} />}
 
       {marking && selectedQuote && panel === null ? (
         <div data-reader-chrome="true" className="e-reader-select-bar" role="toolbar" aria-label="Selected words">

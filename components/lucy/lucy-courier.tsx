@@ -296,6 +296,12 @@ export function LucyCourier() {
     setWaiting(null)
   }, [waiting, visible])
 
+  // Lucy on the desk steps away while she's out (components/lucy/desk-lucy.tsx).
+  useEffect(() => {
+    document.documentElement.toggleAttribute("data-lucy-visiting", Boolean(visit))
+    return () => document.documentElement.removeAttribute("data-lucy-visiting")
+  }, [visit])
+
   if (!visit) return null
   return (
     <LucyVisit

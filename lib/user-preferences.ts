@@ -119,6 +119,8 @@ export interface UserPreferences {
   dailyWordGoal: number
   // Whether Lucy brings keepsakes, ink and important notifications (lib/lucy/courier.ts).
   lucyVisits: boolean
+  // Whether Lucy keeps the writer company on the desk and in the reader (components/lucy/desk-lucy.tsx).
+  lucyOnDesk: boolean
 }
 
 export const DAILY_WORD_GOALS = [0, 250, 500, 750, 1000, 1500, 2000] as const
@@ -149,6 +151,7 @@ const defaultPreferences: UserPreferences = {
   writingDays: {},
   dailyWordGoal: DEFAULT_DAILY_WORD_GOAL,
   lucyVisits: true,
+  lucyOnDesk: true,
 }
 
 function normalizePreferences(raw: unknown): UserPreferences {
@@ -173,6 +176,7 @@ function normalizePreferences(raw: unknown): UserPreferences {
     writingDays: normalizeWritingDays(value.writingDays),
     dailyWordGoal: normalizeDailyWordGoal(value.dailyWordGoal),
     lucyVisits: value.lucyVisits !== false,
+    lucyOnDesk: value.lucyOnDesk !== false,
   }
 }
 

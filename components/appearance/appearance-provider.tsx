@@ -81,6 +81,7 @@ type AppearanceSettings = Pick<
   | "spotlight"
   | "dailyWordGoal"
   | "lucyVisits"
+  | "lucyOnDesk"
 >
 
 const DEFAULT_SETTINGS: AppearanceSettings = {
@@ -96,6 +97,7 @@ const DEFAULT_SETTINGS: AppearanceSettings = {
   spotlight: "off",
   dailyWordGoal: DEFAULT_DAILY_WORD_GOAL,
   lucyVisits: true,
+  lucyOnDesk: true,
 }
 
 interface AppearanceContextValue extends AppearanceSettings {
@@ -123,6 +125,7 @@ interface AppearanceContextValue extends AppearanceSettings {
   setSpotlight: (mode: SpotlightMode) => void
   setDailyWordGoal: (words: number) => void
   setLucyVisits: (enabled: boolean) => void
+  setLucyOnDesk: (enabled: boolean) => void
   equipPack: (manifest: PackManifest, options?: { includeSounds?: boolean }) => void
   // The pack files holding these kinds of item that the writer may use; with no kinds, all of theirs.
   loadBuiltinPacks: (kinds?: readonly PackItemKind[]) => Promise<void>
@@ -343,6 +346,7 @@ export function AppearanceProvider({ children }: { children: ReactNode }) {
           spotlight: prefs.spotlight,
           dailyWordGoal: prefs.dailyWordGoal,
           lucyVisits: prefs.lucyVisits,
+          lucyOnDesk: prefs.lucyOnDesk,
         }
         settingsRef.current = loaded
         setSettings(loaded)
@@ -597,6 +601,7 @@ export function AppearanceProvider({ children }: { children: ReactNode }) {
   const setSpotlight = useCallback((mode: SpotlightMode) => updateSetting("spotlight", mode), [updateSetting])
   const setDailyWordGoal = useCallback((words: number) => updateSetting("dailyWordGoal", Math.max(0, Math.round(words))), [updateSetting])
   const setLucyVisits = useCallback((enabled: boolean) => updateSetting("lucyVisits", enabled), [updateSetting])
+  const setLucyOnDesk = useCallback((enabled: boolean) => updateSetting("lucyOnDesk", enabled), [updateSetting])
 
   const setCompanionPersonality = useCallback(
     (patch: Partial<CompanionPersonality>) =>
@@ -680,6 +685,7 @@ export function AppearanceProvider({ children }: { children: ReactNode }) {
       setSpotlight,
       setDailyWordGoal,
       setLucyVisits,
+      setLucyOnDesk,
       equipPack,
       loadBuiltinPacks,
       loadPackFile,
@@ -710,6 +716,7 @@ export function AppearanceProvider({ children }: { children: ReactNode }) {
       setSpotlight,
       setDailyWordGoal,
       setLucyVisits,
+      setLucyOnDesk,
       equipPack,
       loadBuiltinPacks,
       loadPackFile,

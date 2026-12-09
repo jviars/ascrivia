@@ -6,6 +6,7 @@ import { useState, useEffect, useMemo, useRef, useCallback } from "react"
 import { FileText, Save, FolderOpen, Pencil, Check, X, Maximize, Minimize, Rows3, Rows2, Target, Book, ChevronLeft, FileUp, Columns2, Pin, Search, Download, Send, Flag, LayoutGrid, MoreHorizontal, PanelRight, FilePlus2, History, Timer, Globe, UserPlus, MessageSquareText, PenLine, BookUser, Paperclip, House, Settings2, ImagePlus, Snowflake, BookOpenText, StickyNote, CalendarClock, type LucideIcon } from "lucide-react"
 import { StoryTimeline } from "@/components/story-timeline"
 import { TheEndMoment } from "@/components/the-end"
+import { DeskLucy } from "@/components/lucy/desk-lucy"
 import { NextTimeNoteCard, NextTimeNoteDialog } from "@/components/next-time-note"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
@@ -381,6 +382,7 @@ export function WritingApp({ projectId, sprintEventId = null }: WritingAppProps)
   const [projectSearchQuery, setProjectSearchQuery] = useState("")
   // Goes up to open the sprint picker: from the desk's "Start a writing sprint" and from ⌘K.
   const [sprintSignal, setSprintSignal] = useState(0)
+  const [sprinting, setSprinting] = useState(false)
   const [focusMode, setFocusMode] = useState(false)
   const [inspectorOpen, setInspectorOpen] = useState(false)
   const [inspectorTab, setInspectorTab] = useState<InspectorTab>("document")
@@ -3486,6 +3488,7 @@ export function WritingApp({ projectId, sprintEventId = null }: WritingAppProps)
             typedWords={typedThisVisit}
             groupSprintId={sprintEventId}
             onFinished={celebrateBadges}
+            onRunningChange={setSprinting}
           />
           {!focusMode && coWriting ? (
             <span className="ml-1 hidden h-9 items-center whitespace-nowrap rounded-full bg-secondary px-3.5 text-[12.5px] text-muted-foreground xl:inline-flex">
@@ -3692,6 +3695,7 @@ export function WritingApp({ projectId, sprintEventId = null }: WritingAppProps)
       />
 
       <Companion />
+      <DeskLucy sprinting={sprinting} />
       <SettingsDialog
         open={settingsOpen}
         onOpenChange={setSettingsOpen}

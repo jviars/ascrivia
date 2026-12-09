@@ -21,6 +21,8 @@ interface SprintTimerProps {
   // counts what it gains, so only typing counts toward keepsakes.
   typedWords: number
   onFinished?: () => void
+  // Hears whether a sprint is running, for Lucy to watch over it (components/lucy/desk-lucy.tsx).
+  onRunningChange?: (running: boolean) => void
   // Opens the picker each time it changes, for "start a sprint" links and commands.
   openSignal?: number
   // One of the circle's sprints to run with: the timer starts when it does, ends when it ends, and the
@@ -50,7 +52,7 @@ const formatClock = (ms: number) => {
 
 // A writing sprint: solo, or with the circle at its planned time. Results can be shared as a thread on
 // the circle's board; a circle sprint's words also go on that sprint's board.
-export function SprintTimer({ projectId, projectName, typedWords, onFinished, openSignal = 0, groupSprintId = null, className }: SprintTimerProps) {
+export function SprintTimer({ projectId, projectName, typedWords, onFinished, onRunningChange, openSignal = 0, groupSprintId = null, className }: SprintTimerProps) {
   const circleName = useCircleName()
   const [open, setOpen] = useState(false)
   const [running, setRunning] = useState<RunningSprint | null>(null)
@@ -58,6 +60,12 @@ export function SprintTimer({ projectId, projectName, typedWords, onFinished, op
   const [result, setResult] = useState<(SprintResult & { eventId?: string | null }) | null>(null)
   const { data: groupSprint } = useCloudQuery(() => getCommunity().getGroupEvent(groupSprintId ?? ""), [groupSprintId], { collections: ["groupEvents"], enabled: Boolean(groupSprintId) })
   const joinedRef = useRef<string | null>(null)
+  const runningChangeRef = useRef(onRunningChange)
+  runningChangeRef.current = onRunningChange
+  const isRunning = Boolean(running)
+  useEffect(() => {
+    runningChangeRef.current?.(isRunning)
+  }, [isRunning])
   const [posting, setPosting] = useState(false)
   const wordCountRef = useRef(typedWords)
   wordCountRef.current = typedWords

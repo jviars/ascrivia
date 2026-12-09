@@ -93,6 +93,8 @@ export function CompanionPane() {
     loadBuiltinPacks,
     lucyVisits,
     setLucyVisits,
+    lucyOnDesk,
+    setLucyOnDesk,
   } = useAppearance()
 
   useEffect(() => {
@@ -118,6 +120,13 @@ export function CompanionPane() {
           htmlFor="lucy-visits"
         >
           <Switch id="lucy-visits" checked={lucyVisits} onCheckedChange={setLucyVisits} />
+        </SettingRow>
+        <SettingRow
+          label="Lucy on the desk"
+          description="She keeps you company in the corner while you write, naps when you stop, and sleeps in the reader's corner at night."
+          htmlFor="lucy-on-desk"
+        >
+          <Switch id="lucy-on-desk" checked={lucyOnDesk} onCheckedChange={setLucyOnDesk} />
         </SettingRow>
       </SettingsSection>
 
