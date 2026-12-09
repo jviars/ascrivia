@@ -3,7 +3,8 @@
 import type React from "react"
 
 import { useState, useEffect, useMemo, useRef, useCallback } from "react"
-import { FileText, Save, FolderOpen, Pencil, Check, X, Maximize, Minimize, Rows3, Rows2, Target, Book, ChevronLeft, FileUp, Columns2, Pin, Search, Download, Send, Flag, LayoutGrid, MoreHorizontal, PanelRight, FilePlus2, History, Timer, Globe, UserPlus, MessageSquareText, PenLine, BookUser, Paperclip, House, Settings2, ImagePlus, Snowflake, BookOpenText, StickyNote, type LucideIcon } from "lucide-react"
+import { FileText, Save, FolderOpen, Pencil, Check, X, Maximize, Minimize, Rows3, Rows2, Target, Book, ChevronLeft, FileUp, Columns2, Pin, Search, Download, Send, Flag, LayoutGrid, MoreHorizontal, PanelRight, FilePlus2, History, Timer, Globe, UserPlus, MessageSquareText, PenLine, BookUser, Paperclip, House, Settings2, ImagePlus, Snowflake, BookOpenText, StickyNote, CalendarClock, type LucideIcon } from "lucide-react"
+import { StoryTimeline } from "@/components/story-timeline"
 import { NextTimeNoteCard, NextTimeNoteDialog } from "@/components/next-time-note"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
@@ -372,7 +373,7 @@ export function WritingApp({ projectId, sprintEventId = null }: WritingAppProps)
   const coWriting = writingRoom?.role === "co-writer" || writingRoom?.role === "editor"
   const editorCollab = useMemo(() => (roomSession ? { session: roomSession } : null), [roomSession])
   const binderPresence = useBinderPresence(roomPeers)
-  const [viewMode, setViewMode] = useState<"document" | "flow" | "outliner" | "targets" | "publish">("document")
+  const [viewMode, setViewMode] = useState<"document" | "flow" | "outliner" | "timeline" | "targets" | "publish">("document")
   // Review mode is the page with readers' notes in the margin; it shares the document view with Write.
   const [reviewing, setReviewing] = useState(false)
   const [commandOpen, setCommandOpen] = useState(false)
@@ -2943,6 +2944,22 @@ export function WritingApp({ projectId, sprintEventId = null }: WritingAppProps)
             />
           </div>
         )}
+        {viewMode === "timeline" && (
+          <div className="flex-1 min-h-0 flex flex-col overflow-hidden view-transition entered">
+            <StoryTimeline
+              treeData={treeData}
+              documents={documents}
+              selectedNode={selectedNode}
+              onNodeSelect={setSelectedNode}
+              onDocumentUpdate={applyDocumentPatch}
+              onOpenDocument={(id) => {
+                setSelectedNode(id)
+                setViewMode("document")
+                if (isCompact) setMobilePane(null)
+              }}
+            />
+          </div>
+        )}
         {viewMode === "publish" && (
           <div className="flex-1 min-h-0 flex flex-col overflow-hidden view-transition entered">
             <PublishView
@@ -3006,7 +3023,7 @@ export function WritingApp({ projectId, sprintEventId = null }: WritingAppProps)
 
   const projectWordCount = calculateProjectWordCount(documents)
   const workspaceMode: WorkspaceMode =
-    viewMode === "publish" ? "publish" : viewMode === "outliner" || viewMode === "targets" ? "plan" : reviewing ? "review" : "write"
+    viewMode === "publish" ? "publish" : viewMode === "outliner" || viewMode === "timeline" || viewMode === "targets" ? "plan" : reviewing ? "review" : "write"
   const goalLeft = Math.max(0, dailyWordGoal - streak.todayWords)
   const documentTitle = selectedTreeNode?.type === "document" ? selectedTreeNode.label : ""
 
@@ -3019,7 +3036,7 @@ export function WritingApp({ projectId, sprintEventId = null }: WritingAppProps)
     } else if (next === "plan") {
       setReviewing(false)
       setFocusMode(false)
-      if (viewMode !== "outliner" && viewMode !== "targets") setViewMode("outliner")
+      if (viewMode !== "outliner" && viewMode !== "timeline" && viewMode !== "targets") setViewMode("outliner")
     } else if (next === "review") {
       setReviewing(true)
       setFocusMode(false)
@@ -3040,10 +3057,11 @@ export function WritingApp({ projectId, sprintEventId = null }: WritingAppProps)
           {workspaceMode === "plan" ? (
             <SegmentedSwitch
               label="Plan view"
-              value={viewMode === "targets" ? "targets" : "outliner"}
-              onChange={(value) => setViewMode(value as "outliner" | "targets")}
+              value={viewMode === "targets" || viewMode === "timeline" ? viewMode : "outliner"}
+              onChange={(value) => setViewMode(value as "outliner" | "timeline" | "targets")}
               options={[
                 { value: "outliner", label: "Index cards", icon: LayoutGrid },
+                { value: "timeline", label: "Timeline", icon: CalendarClock },
                 { value: "targets", label: "Goals", icon: Target },
               ]}
             />

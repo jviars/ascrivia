@@ -200,6 +200,24 @@ export interface ProjectSettings {
   nextTimeNotes?: Record<string, NextTimeNote>
 }
 
+// When a scene happens in the story: its day (1 is the story's first; 0 or less before it starts, as a
+// flashback might be), the time that day ("HH:MM", or "" for some time that day), and what the writer
+// calls that moment, if anything ("Midsummer's Eve").
+export interface StoryTime {
+  day: number
+  time: string
+  label: string
+}
+
+export const normalizeStoryTime = (value: unknown): StoryTime | undefined => {
+  if (!isRecord(value)) return undefined
+  const day = typeof value.day === "number" && Number.isFinite(value.day) ? Math.max(-100_000, Math.min(100_000, Math.round(value.day))) : null
+  if (day === null) return undefined
+  const time = typeof value.time === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(value.time) ? value.time : ""
+  const label = typeof value.label === "string" ? value.label.replace(/\s+/g, " ").trim().slice(0, 80) : ""
+  return { day, time, label }
+}
+
 export interface NextTimeNote {
   text: string
   at: string
@@ -340,6 +358,8 @@ export interface DocumentData {
   notes: string
   wordTarget: number
   research?: ResearchItem
+  // When the scene happens in the story, for the timeline (components/story-timeline.tsx). Missing until placed.
+  storyTime?: StoryTime
   comments: DocumentComment[]
   bookmarks: DocumentBookmark[]
   status: string
@@ -1352,12 +1372,14 @@ const normalizeDocument = (
         ? source.keywords
         : (keywordsField?.defaultValue as string | undefined) ?? ""
 
+  const storyTime = normalizeStoryTime(source.storyTime)
   return {
     content,
     synopsis,
     notes,
     wordTarget: clampInteger(source.wordTarget, 100, 500_000, defaultWordTarget),
     research,
+    ...(storyTime ? { storyTime } : {}),
     comments,
     bookmarks,
     status,

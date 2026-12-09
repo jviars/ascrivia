@@ -28,6 +28,7 @@ import {
   Settings,
   Snowflake,
   StickyNote,
+  CalendarClock,
   Target,
   Users,
   X,
@@ -46,7 +47,7 @@ import { cn } from "@/lib/utils"
 import type { SaveStatus } from "@/lib/save-status"
 import { saveStatusLabel } from "@/lib/save-status"
 
-export type CompactViewMode = "document" | "flow" | "outliner" | "targets"
+export type CompactViewMode = "document" | "flow" | "outliner" | "timeline" | "targets"
 export type CompactPane = "binder" | "inspector" | "reference" | null
 
 interface CompactWorkspaceProps {
@@ -356,6 +357,7 @@ export function CompactWorkspace({
                   (pane === "inspector" && inspectorTab === "document") ||
                     pane === "reference" ||
                     viewMode === "flow" ||
+                    viewMode === "timeline" ||
                     viewMode === "targets" ||
                     splitActive ||
                     copyholderActive
@@ -377,6 +379,15 @@ export function CompactWorkspace({
               >
                 <Rows3 className="mr-2 h-4 w-4" />
                 Flow
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                onClick={() => {
+                  onPaneChange(null)
+                  onViewModeChange("timeline")
+                }}
+              >
+                <CalendarClock className="mr-2 h-4 w-4" />
+                Timeline
               </DropdownMenuItem>
               <DropdownMenuItem
                 onClick={() => {
