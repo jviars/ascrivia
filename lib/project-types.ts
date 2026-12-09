@@ -195,6 +195,28 @@ export interface ProjectSettings {
   // Binder items deleted in the last BINDER_TRASH_DAYS, out of the tree but with their pages kept, so
   // they can be put back (lib/binder-trash.ts). Missing when the Trash is empty.
   binderTrash?: BinderTrashEntry[]
+  // Notes writers leave themselves for the next time they open the project ("next: the fight in the
+  // barn"), shown when they do. Each writer's own, by account id, so a co-writer's isn't shown as theirs.
+  nextTimeNotes?: Record<string, NextTimeNote>
+}
+
+export interface NextTimeNote {
+  text: string
+  at: string
+}
+
+export const NEXT_TIME_NOTE_MAX = 500
+
+const normalizeNextTimeNotes = (value: unknown): Record<string, NextTimeNote> => {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return {}
+  const notes: Record<string, NextTimeNote> = {}
+  for (const [who, note] of Object.entries(value as Record<string, unknown>).slice(0, 50)) {
+    if (!who || who.length > 80 || !note || typeof note !== "object") continue
+    const { text, at } = note as Record<string, unknown>
+    const clean = typeof text === "string" ? text.trim().slice(0, NEXT_TIME_NOTE_MAX) : ""
+    if (clean) notes[who] = { text: clean, at: typeof at === "string" ? at : "" }
+  }
+  return notes
 }
 
 // A binder item in the Trash: the item with everything in it, when it was deleted, and where it was
@@ -1046,6 +1068,7 @@ const normalizeProjectSettings = (value: unknown, fallbackTheme = "system", fall
   const publishPath = PUBLISH_PATHS.includes(source.publishPath as PublishPath) ? (source.publishPath as PublishPath) : undefined
   const submissionPackage = normalizeSubmissionPackage(source.submissionPackage)
   const binderTrash = normalizeBinderTrash(source.binderTrash)
+  const nextTimeNotes = normalizeNextTimeNotes(source.nextTimeNotes)
   const suggestOnly = Array.isArray(source.suggestOnly)
     ? Array.from(new Set(source.suggestOnly.filter((id): id is string => typeof id === "string" && id.length > 0 && id.length <= 80))).slice(0, 50)
     : []
@@ -1065,6 +1088,7 @@ const normalizeProjectSettings = (value: unknown, fallbackTheme = "system", fall
     ...(publishPath ? { publishPath } : {}),
     ...(submissionPackage ? { submissionPackage } : {}),
     ...(binderTrash.length > 0 ? { binderTrash } : {}),
+    ...(Object.keys(nextTimeNotes).length > 0 ? { nextTimeNotes } : {}),
   }
 }
 

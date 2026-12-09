@@ -3,7 +3,8 @@
 import type React from "react"
 
 import { useState, useEffect, useMemo, useRef, useCallback } from "react"
-import { FileText, Save, FolderOpen, Pencil, Check, X, Maximize, Minimize, Rows3, Rows2, Target, Book, ChevronLeft, FileUp, Columns2, Pin, Search, Download, Send, Flag, LayoutGrid, MoreHorizontal, PanelRight, FilePlus2, History, Timer, Globe, UserPlus, MessageSquareText, PenLine, BookUser, Paperclip, House, Settings2, ImagePlus, Snowflake, BookOpenText, type LucideIcon } from "lucide-react"
+import { FileText, Save, FolderOpen, Pencil, Check, X, Maximize, Minimize, Rows3, Rows2, Target, Book, ChevronLeft, FileUp, Columns2, Pin, Search, Download, Send, Flag, LayoutGrid, MoreHorizontal, PanelRight, FilePlus2, History, Timer, Globe, UserPlus, MessageSquareText, PenLine, BookUser, Paperclip, House, Settings2, ImagePlus, Snowflake, BookOpenText, StickyNote, type LucideIcon } from "lucide-react"
+import { NextTimeNoteCard, NextTimeNoteDialog } from "@/components/next-time-note"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip"
@@ -33,6 +34,7 @@ import { SettingsDialog, type SettingsPaneId } from "@/components/settings-dialo
 import { AscriviaWordmark } from "@/components/ascrivia-logo"
 import { Input } from "@/components/ui/input"
 import {
+  type NextTimeNote,
   type QuillProject,
   type DocumentData,
   type DocumentComment,
@@ -411,6 +413,23 @@ export function WritingApp({ projectId, sprintEventId = null }: WritingAppProps)
   const [activeCollectionId, setActiveCollectionId] = useState<string | null>(null)
   const [treeData, setTreeData] = useState<TreeNode[]>([])
   const [projectSettings, setProjectSettings] = useState<ProjectSettings>(getDefaultProjectSettings())
+  // A note to yourself for next time (components/next-time-note.tsx): yours, kept with the project, and
+  // pinned over the page when the project opens with one.
+  const noteKey = sessionUser?.id ?? "me"
+  const noteKeyRef = useRef(noteKey)
+  noteKeyRef.current = noteKey
+  const [nextTimeOpen, setNextTimeOpen] = useState(false)
+  const [noteGreeting, setNoteGreeting] = useState<NextTimeNote | null>(null)
+  const myNextTimeNote = projectSettings.nextTimeNotes?.[noteKey] ?? null
+  const saveNextTimeNote = (text: string) => {
+    setProjectSettings((current) => {
+      const { [noteKey]: _previous, ...others } = current.nextTimeNotes ?? {}
+      const notes = text ? { ...others, [noteKey]: { text, at: new Date().toISOString() } } : others
+      const { nextTimeNotes: _notes, ...rest } = current
+      return Object.keys(notes).length > 0 ? { ...rest, nextTimeNotes: notes } : rest
+    })
+    if (text) notifySuccess("Your note will be waiting for you next time.")
+  }
   // Suggesting, in a writing room: who this writer is, and whether they must suggest: editors always do,
   // and co-writers when the owner asks. The owner sees their co-writers to choose.
   const roomOwner = roomSession?.me.role === "owner"
@@ -839,6 +858,7 @@ export function WritingApp({ projectId, sprintEventId = null }: WritingAppProps)
     setCollections(normalizedProject.collections || [])
     setActiveCollectionId(null)
     setProjectSettings(normalizedProject.settings)
+    setNoteGreeting(normalizedProject.settings.nextTimeNotes?.[noteKeyRef.current] ?? null)
     setSelectedNode(selectedId)
     setSelectedEntityId(null)
     setInspectorTab("document")
@@ -3224,6 +3244,7 @@ export function WritingApp({ projectId, sprintEventId = null }: WritingAppProps)
           onPublish={ownerOnly(() => setPublishDialogOpen(true))}
           onCover={ownerOnly(() => setCoverDialogOpen(true))}
           onDrafts={() => setDraftsOpen(true)}
+          onNextTimeNote={() => setNextTimeOpen(true)}
           onBookDesign={() => setBookDesignOpen(true)}
           onToggleFocus={() => setFocusMode((prev) => !prev)}
           onOpenBible={openMobileBible}
@@ -3292,6 +3313,16 @@ export function WritingApp({ projectId, sprintEventId = null }: WritingAppProps)
               <span className="hidden whitespace-nowrap text-[12.5px] text-muted-foreground 2xl:inline">
                 {projectWordCount.toLocaleString()} {projectWordCount === 1 ? "word" : "words"}
               </span>
+              <Button
+                variant="ghost"
+                size="icon"
+                className={cn("h-9 w-9", myNextTimeNote ? "text-foreground" : "text-muted-foreground")}
+                aria-label={myNextTimeNote ? "Your note for next time" : "Leave a note for next time"}
+                title={myNextTimeNote ? `Your note for next time: ${myNextTimeNote.text}` : "Leave a note for next time"}
+                onClick={() => setNextTimeOpen(true)}
+              >
+                <StickyNote />
+              </Button>
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <Button variant="ghost" size="icon" className="h-9 w-9 text-muted-foreground" aria-label="Project options" title="Project options">
@@ -3741,6 +3772,17 @@ export function WritingApp({ projectId, sprintEventId = null }: WritingAppProps)
           showNotice("The page is back as the draft had it. A safety snapshot of how it was is in History.")
         }}
       />
+      <NextTimeNoteDialog open={nextTimeOpen} onOpenChange={setNextTimeOpen} note={myNextTimeNote} onSave={saveNextTimeNote} />
+      {noteGreeting && !nextTimeOpen ? (
+        <NextTimeNoteCard
+          note={noteGreeting}
+          onKeep={() => setNoteGreeting(null)}
+          onDone={() => {
+            setNoteGreeting(null)
+            saveNextTimeNote("")
+          }}
+        />
+      ) : null}
       <BookDesignDialog
         open={bookDesignOpen}
         onOpenChange={setBookDesignOpen}

@@ -27,6 +27,7 @@ import {
   Send,
   Settings,
   Snowflake,
+  StickyNote,
   Target,
   Users,
   X,
@@ -82,6 +83,8 @@ interface CompactWorkspaceProps {
   onCover: () => void
   // Frozen drafts and book design (Plus).
   onDrafts: () => void
+  // A note to yourself for next time (components/next-time-note.tsx).
+  onNextTimeNote: () => void
   onBookDesign: () => void
   onToggleFocus: () => void
   onOpenBible: () => void
@@ -155,6 +158,7 @@ export function CompactWorkspace({
   onPublish,
   onCover,
   onDrafts,
+  onNextTimeNote,
   onBookDesign,
   onToggleFocus,
   onOpenBible,
@@ -294,6 +298,10 @@ export function CompactWorkspace({
                 <DropdownMenuItem onClick={onDrafts}>
                   <Snowflake className="mr-2 h-4 w-4" />
                   Drafts and comparing…
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={onNextTimeNote}>
+                  <StickyNote className="mr-2 h-4 w-4" />
+                  A note for next time…
                 </DropdownMenuItem>
                 <DropdownMenuItem onClick={onOpenCommunity}>
                   <Home className="mr-2 h-4 w-4" />

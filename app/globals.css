@@ -2252,6 +2252,46 @@ button.glass-pill-title:hover {
 }
 
 /* The reader's pages are Lamplight's: paper, sepia and a lamplit night. */
+/* A note to yourself for next time (components/next-time-note.tsx): a slip of paper pinned over the
+   page, a little crooked, as a real one would be. */
+.next-time-note {
+  background: #fbf1c7;
+  color: #3b2f1a;
+  transform: translateX(-50%) rotate(-0.8deg);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.12), 0 14px 32px -12px rgb(0 0 0 / 0.35);
+  animation: next-time-note-in 0.35s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.next-time-note::before {
+  content: "";
+  position: absolute;
+  top: -0.55rem;
+  left: 50%;
+  width: 4.5rem;
+  height: 1.1rem;
+  transform: translateX(-50%) rotate(1.5deg);
+  background: rgb(255 255 255 / 0.55);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.08);
+}
+
+.dark .next-time-note {
+  background: #4a4128;
+  color: #f4ead0;
+}
+
+@keyframes next-time-note-in {
+  from {
+    opacity: 0;
+    transform: translateX(-50%) translateY(-0.6rem) rotate(-2deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .next-time-note {
+    animation: none;
+  }
+}
+
 .e-reader {
   --reader-bg: #fffcf6;
   --reader-fg: #241f1a;
