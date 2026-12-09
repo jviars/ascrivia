@@ -34,6 +34,9 @@ yarn-error.log*
 # the built server (scripts/build-server.mjs)
 /dist/
 
+# Listen's voice, downloaded as it's first used or by scripts/fetch-voice.ts (lib/server/voice-files.ts)
+/voice-files/
+
 # a local instance's secrets (npm run instance writes them; docker compose reads them)
 .env.instance
 

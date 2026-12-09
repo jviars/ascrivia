@@ -4,6 +4,7 @@
 // Run with `npm run test:library`.
 
 import assert from "node:assert/strict"
+import { readFileSync } from "node:fs"
 import { createMemoryDb } from "../lib/cloud/local-db"
 import type { WorkSummary } from "../lib/community/api"
 import { bundleSeries, continueReading, filterLibrary, isBundle, libraryCsv, libraryExportPaths, libraryGenres, libraryItems, NO_FILTERS, type LibraryFilters } from "../lib/library-view"
@@ -368,6 +369,11 @@ async function main() {
     await assert.rejects(fetchVoiceFile("paradee.json", answering(new Uint8Array(size))), /isn't the file it should be/, "same size, other bytes")
     await assert.rejects(fetchVoiceFile("paradee.json", answering(new Uint8Array(size + 1))), /bigger than it should be/)
     await assert.rejects(fetchVoiceFile("paradee.json", (async () => new Response("gone", { status: 404 })) as typeof fetch), /answered 404/)
+    // The image carries them, so a circle never fetches them.
+    const dockerfile = readFileSync(new URL("../Dockerfile", import.meta.url), "utf8")
+    const runtime = dockerfile.slice(dockerfile.lastIndexOf("\nFROM "))
+    assert.ok(dockerfile.indexOf("scripts/fetch-voice.ts") < dockerfile.lastIndexOf("\nFROM "), "downloaded as the image builds")
+    assert.match(runtime, /COPY --from=build \/src\/voice-files \.\/voice-files/)
   })
 
   const failed = results.filter((result) => result.error)

@@ -4,6 +4,7 @@
 **/node_modules
 .next
 dist
+voice-files
 *.tsbuildinfo
 next-env.d.ts
 .git

@@ -1,7 +1,8 @@
-// The files the Paradee voice needs, read in the browser (lib/read-aloud/paradee.worker.ts). None of
-// them is in this repository or the image: the circle's server downloads each from the address below
-// the first time someone listens, checks it against its SHA-256, and serves it from the circle's own
-// address (app/api/voice/[file]), so a reader's browser never asks anyone else for them.
+// The files the Paradee voice needs, read in the browser (lib/read-aloud/paradee.worker.ts). They aren't
+// in this repository: the Dockerfile downloads each from the address below as it builds the image, checks
+// it against its SHA-256 (lib/server/voice-files.ts) and keeps it in the image, and the circle serves it
+// from its own address (app/api/voice/[file]). So neither the circle nor a reader's browser asks anyone
+// else for them.
 //
 // - Paradee 1.3 (Apache 2.0): an 8M-parameter voice distilled from Kokoro-82M, by Sahil Mahendrakar.
 // - misaki's American English dictionaries, the word tagger and Paradee's own G2P model (Apache 2.0),

@@ -16,6 +16,14 @@ WORKDIR /src
 ENV NEXT_TELEMETRY_DISABLED=1
 COPY package.json package-lock.json .npmrc ./
 RUN npm ci --no-audit --no-fund
+# Listen's voice (about 14 MB, gzipped), downloaded now and checked against its hashes so the image carries
+# it and a circle never fetches it. Only the files that name it come first, so this stays cached until
+# the voice changes.
+COPY tsconfig.json ./
+COPY lib/read-aloud/voice-files.ts lib/read-aloud/
+COPY lib/server/voice-files.ts lib/server/
+COPY scripts/fetch-voice.ts scripts/
+RUN node --import tsx scripts/fetch-voice.ts
 COPY . .
 # Which release this is: .github/workflows/release.yml passes the tag's number and the commit, and
 # npm run instance passes the commit. next.config.mjs builds them into the app, for /api/health and
@@ -46,6 +54,7 @@ RUN apk add --no-cache postgresql17-client
 COPY --from=build /src/package.json /src/next.config.mjs ./
 COPY --from=build /src/node_modules ./node_modules
 COPY --from=build /src/public ./public
+COPY --from=build /src/voice-files ./voice-files
 COPY --from=build /src/supabase/migrations ./supabase/migrations
 COPY --from=build /src/dist ./dist
 # Next keeps its page cache under .next as the circle runs, so that's the one folder it may write to.
