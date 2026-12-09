@@ -5,6 +5,7 @@ import type React from "react"
 import { useState, useEffect, useMemo, useRef, useCallback } from "react"
 import { FileText, Save, FolderOpen, Pencil, Check, X, Maximize, Minimize, Rows3, Rows2, Target, Book, ChevronLeft, FileUp, Columns2, Pin, Search, Download, Send, Flag, LayoutGrid, MoreHorizontal, PanelRight, FilePlus2, History, Timer, Globe, UserPlus, MessageSquareText, PenLine, BookUser, Paperclip, House, Settings2, ImagePlus, Snowflake, BookOpenText, StickyNote, CalendarClock, type LucideIcon } from "lucide-react"
 import { StoryTimeline } from "@/components/story-timeline"
+import { TheEndMoment } from "@/components/the-end"
 import { NextTimeNoteCard, NextTimeNoteDialog } from "@/components/next-time-note"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
@@ -403,6 +404,8 @@ export function WritingApp({ projectId, sprintEventId = null }: WritingAppProps)
   const [shareDialogOpen, setShareDialogOpen] = useState(false)
   const [publishDialogOpen, setPublishDialogOpen] = useState(false)
   const [draftComplete, setDraftComplete] = useState(false)
+  // The moment a draft is marked complete (components/the-end.tsx).
+  const [theEnd, setTheEnd] = useState(false)
   const [coverMediaId, setCoverMediaId] = useState<string | null>(null)
   const [coverDialogOpen, setCoverDialogOpen] = useState(false)
   const [documents, setDocuments] = useState<Record<string, DocumentData>>({})
@@ -1378,10 +1381,8 @@ export function WritingApp({ projectId, sprintEventId = null }: WritingAppProps)
     try {
       await getCommunity().setDraftComplete(projectId, next)
       setDraftComplete(next)
-      if (next) {
-        showNotice("Draft marked complete. That's a big deal.")
-        celebrateBadges()
-      }
+      // The keepsake comes once the moment closes, so Lucy doesn't walk in under it.
+      if (next) setTheEnd(true)
     } catch (error) {
       notifyError(error instanceof Error ? error.message : "Could not update this draft.")
     }
@@ -3790,6 +3791,22 @@ export function WritingApp({ projectId, sprintEventId = null }: WritingAppProps)
           showNotice("The page is back as the draft had it. A safety snapshot of how it was is in History.")
         }}
       />
+      {theEnd ? (
+        <TheEndMoment
+          projectName={projectName}
+          words={projectWordCount}
+          startedAt={currentProject?.metadata.createdAt ?? ""}
+          onRead={() => {
+            setTheEnd(false)
+            celebrateBadges()
+            openReader()
+          }}
+          onClose={() => {
+            setTheEnd(false)
+            celebrateBadges()
+          }}
+        />
+      ) : null}
       <NextTimeNoteDialog open={nextTimeOpen} onOpenChange={setNextTimeOpen} note={myNextTimeNote} onSave={saveNextTimeNote} />
       {noteGreeting && !nextTimeOpen ? (
         <NextTimeNoteCard

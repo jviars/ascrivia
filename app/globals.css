@@ -2252,6 +2252,45 @@ button.glass-pill-title:hover {
 }
 
 /* The reader's pages are Lamplight's: paper, sepia and a lamplit night. */
+/* The moment a draft is finished (components/the-end.tsx): the page goes quiet, "The End." is written out
+   a letter at a time, and the rest follows. Still for anyone who asks for less motion. */
+.the-end {
+  background: color-mix(in srgb, hsl(var(--background)) 94%, transparent);
+  backdrop-filter: blur(6px);
+  animation: the-end-in 0.5s ease both;
+}
+
+.the-end-letter {
+  display: inline-block;
+  animation: the-end-letter 0.6s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+
+.the-end-rest {
+  animation: the-end-in 0.8s ease 1.5s both;
+}
+
+@keyframes the-end-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes the-end-letter {
+  from {
+    opacity: 0;
+    transform: translateY(0.18em);
+    filter: blur(3px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .the-end,
+  .the-end-letter,
+  .the-end-rest {
+    animation: none;
+  }
+}
+
 /* A note to yourself for next time (components/next-time-note.tsx): a slip of paper pinned over the
    page, a little crooked, as a real one would be. */
 .next-time-note {
