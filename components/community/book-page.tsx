@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from "react"
 import Link from "next/link"
 import { BookOpen, Heart, PenLine, Trash2 } from "lucide-react"
 import { useBadgeCelebration } from "@/components/community/badge-celebration"
+import { BookClubsPanel } from "@/components/community/book-clubs"
 import { BookReadersPanel } from "@/components/community/book-readers"
 import { EmptyNote, Panel } from "@/components/community/community-shell"
 import { BookFollowButton, FollowerCount } from "@/components/community/follow-button"
@@ -194,6 +195,7 @@ export function BookPage({ id }: { id: string }) {
         {work.canManage ? <BookReadersPanel workId={work.id} followerCount={work.followerCount} /> : null}
         {hasWritingRecord(work.work.writingRecord) ? <WritingRecordPanel summary={work.work.writingRecord} /> : null}
         </div>
+        {work.work.mode === "unlisted" ? null : <BookClubsPanel workId={work.id} title={work.title} />}
         <Panel>
           <h2 className="mb-4 font-serif text-3xl font-medium">Notes from readers</h2>
           {work.canManage ? null : (

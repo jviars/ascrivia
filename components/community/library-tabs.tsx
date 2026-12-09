@@ -5,13 +5,15 @@ import type { LibraryTab } from "@/lib/library-view"
 import { cn } from "@/lib/utils"
 
 // The Library's tabs: every book, the ones the reader is reading, wants to read or has finished, and the
-// manuscripts writers in the circle shared with them for notes (/shared).
-export function LibraryTabs({ active, counts, sharedCount }: { active: LibraryTab | "shared"; counts?: Partial<Record<LibraryTab, number>>; sharedCount?: number }) {
-  const tabs: { id: LibraryTab | "shared"; href: string; label: string; short: string; count?: number; badge?: boolean }[] = [
+// circle's book clubs (/library/clubs), and the manuscripts writers in the circle shared with them for
+// notes (/shared).
+export function LibraryTabs({ active, counts, sharedCount }: { active: LibraryTab | "clubs" | "shared"; counts?: Partial<Record<LibraryTab, number>>; sharedCount?: number }) {
+  const tabs: { id: LibraryTab | "clubs" | "shared"; href: string; label: string; short: string; count?: number; badge?: boolean }[] = [
     { id: "all", href: "/library", label: "All books", short: "All" },
     { id: "reading", href: "/library?tab=reading", label: "Reading", short: "Reading", count: counts?.reading },
     { id: "want", href: "/library?tab=want", label: "Want to read", short: "Want to read", count: counts?.want },
     { id: "finished", href: "/library?tab=finished", label: "Finished", short: "Finished" },
+    { id: "clubs", href: "/library/clubs", label: "Book clubs", short: "Clubs" },
     { id: "shared", href: "/shared", label: "Shared with you", short: "Shared", count: sharedCount, badge: true },
   ]
   return (

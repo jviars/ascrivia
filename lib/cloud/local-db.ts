@@ -67,6 +67,11 @@ export const CLOUD_COLLECTIONS = [
   // shelves they made (lib/server/library.ts). Only the server reads them, for that reader.
   "libraryEntries",
   "shelves",
+  // The circle's book clubs, who's in each and what they said about each chapter (lib/server/book-clubs.ts).
+  // Only the server reads them, and sends a chapter's thread only to members who've read that far.
+  "bookClubs",
+  "bookClubMembers",
+  "bookClubPosts",
 ] as const
 
 export type CloudCollection = (typeof CLOUD_COLLECTIONS)[number]

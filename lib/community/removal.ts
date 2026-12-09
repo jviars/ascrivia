@@ -67,6 +67,11 @@ export async function deleteAccountData(kernel: ForumKernel, userId: string, opt
     await take("follows", { kind: "work", targetId: work.id })
     await take("bookReads", { workId: work.id })
     await take("libraryEntries", { book: `work:${work.id}` })
+    for (const club of await db.find<CloudRecord>("bookClubs", { workId: work.id })) {
+      await take("bookClubPosts", { clubId: club.id })
+      await take("bookClubMembers", { clubId: club.id })
+    }
+    await take("bookClubs", { workId: work.id })
   }
   removals.push(...deletesOf("published", works), ...deletesOf("unpublished", unpublished))
 
@@ -106,6 +111,9 @@ export async function deleteAccountData(kernel: ForumKernel, userId: string, opt
     // What they kept about the Library's books, and their shelves.
     ["libraryEntries", { userId }],
     ["shelves", { ownerId: userId }],
+    // What they said in book clubs, and the clubs they were in. Clubs they started go on without them.
+    ["bookClubPosts", { authorId: userId }],
+    ["bookClubMembers", { userId }],
     ["siteRoles", { userId }],
     ["feedback", { userId }],
     // The owner's spare keys, if they had them.
@@ -171,6 +179,13 @@ export async function forgetBook(db: CloudDb, workId: string): Promise<void> {
       for (const record of page) await db.delete(collection, record.id)
       if (page.length < 500) break
     }
+  }
+  // Its book clubs, with their threads and who was in them.
+  for (const club of await db.find<CloudRecord>("bookClubs", { workId })) {
+    for (const collection of ["bookClubPosts", "bookClubMembers"] as const) {
+      for (const record of await db.find<CloudRecord>(collection, { clubId: club.id })) await db.delete(collection, record.id)
+    }
+    await db.delete("bookClubs", club.id)
   }
   await db.delete("unpublished", workId)
 }
