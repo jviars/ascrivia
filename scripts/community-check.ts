@@ -383,6 +383,21 @@ async function main() {
     assert.ok((await ravi.community.listNotifications()).some((view) => view.notification.kind === "share-granted" && view.actor.id === ada.id))
   })
 
+  await test("a notification taken from Lucy is read on every device, and only the writer's own can be marked", async () => {
+    const { ada, ravi, record } = await setUpShare()
+    await ada.community.saveShare(record.id, { grants: [{ userId: DEMO_IDS.ravi, role: "reader" }], chapterIds: null })
+    const unread = async () => (await ravi.community.listNotifications()).filter((view) => !view.notification.read).map((view) => view.notification.id)
+    const before = await unread()
+    assert.ok(before.length >= 1)
+    const [taken, ...rest] = before
+    // Someone else's id does nothing; their own marks only that one.
+    await ada.community.markNotificationsRead([taken])
+    assert.deepEqual(await unread(), before)
+    await ravi.community.markNotificationsRead([taken])
+    assert.deepEqual(await unread(), rest)
+    await expectError(() => ravi.community.markNotificationsRead("all" as never), "invalid")
+  })
+
   await test("everyone in the circle is a friend, except anyone who blocked or was blocked, was paused, or is leaving", async () => {
     const world = await createWorld()
     const ada = await world.signUp("Ada", "ada")

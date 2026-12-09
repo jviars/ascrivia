@@ -1286,9 +1286,12 @@ export function createLocalCommunityApi(db: CloudDb, getActorId: () => string | 
       return shown.map((notification): NotificationView => ({ notification, actor: cardFrom(users, notification.actorId) }))
     },
 
-    async markNotificationsRead() {
+    async markNotificationsRead(ids) {
       const actorId = requireActor()
-      const unread = await db.query<Notification>("notifications", { where: { userId: actorId, read: false }, limit: 500 })
+      if (ids !== undefined && (!Array.isArray(ids) || ids.length > 50 || !ids.every((id) => typeof id === "string"))) throw invalid("Those notifications couldn't be marked read.")
+      const unread = ids
+        ? (await kernel.byIds<Notification>("notifications", ids)).filter((notification) => notification.userId === actorId && !notification.read)
+        : await db.query<Notification>("notifications", { where: { userId: actorId, read: false }, limit: 500 })
       if (unread.length === 0) return
       await db.putMany(
         "notifications",

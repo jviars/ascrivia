@@ -6,7 +6,8 @@
 // circle is seen there is nothing to compare with, so it is only recorded: a brand-new circle was not
 // "updated". Going back to an older version (a rollback) is recorded without a note. The note for each person
 // has an id made from the version and their id and is written only if it isn't there, so a start that stops
-// halfway and runs again tells nobody twice, and a note someone has read stays read.
+// halfway and runs again tells nobody twice, and a note someone has read stays read. A note for an older version
+// they hadn't read yet is marked read, so only the newest waits for them.
 //
 // No "server-only" here, so the tests can reach it.
 
@@ -79,6 +80,10 @@ export async function noteVersion(deps: Pick<AppsDeps, "db" | "now">, running: s
     if (user.house || user.deletionScheduledFor) continue
     const note = updateNotification(version, user.id, now)
     if (await deps.db.commit({ collection: "notifications", id: note.id, create: note })) told += 1
+    // Only the newest version's note waits for them: one they hadn't read yet is read now.
+    for (const older of await deps.db.find<Notification>("notifications", { userId: user.id, kind: "updated", read: false })) {
+      if (older.id !== note.id) await deps.db.put("notifications", { ...older, read: true } satisfies Notification)
+    }
   }
   await record()
   return { kind: "updated", from: stored.version, told }

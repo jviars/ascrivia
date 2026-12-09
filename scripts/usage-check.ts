@@ -867,6 +867,23 @@ async function main() {
     try {
       deliverNotifications([view("ntf_a", "hosting"), view("ntf_b", "cheer")], () => "/settings?tab=usage")
       assert.deepEqual(brought, ["hosting -> /settings?tab=usage"], "Lucy brings the hosting note; a cheer waits in the bell")
+
+      // Two update notes (0.1.6, then 0.1.7 a moment later): she brings the newest, and taking it reads both.
+      const taken: string[][] = []
+      stop()
+      const again = registerLucyCourier((delivery, done) => {
+        if (delivery.kind === "notification") taken.push([delivery.view.notification.id, ...delivery.readIds])
+        done()
+      })
+      const at = (id: string, createdAt: string) => ({ ...(view(id, "updated") as { notification: object; actor: object }), notification: { ...(view(id, "updated") as { notification: object }).notification, createdAt } }) as never
+      const older = new Date(Date.now() - 60_000).toISOString()
+      const newer = new Date().toISOString()
+      deliverNotifications([at("ntf_updated_0.1.6", older), at("ntf_updated_0.1.7", newer)], () => "/settings?tab=about")
+      assert.deepEqual(taken, [["ntf_updated_0.1.7", "ntf_updated_0.1.7", "ntf_updated_0.1.6"]])
+      // Neither comes again on this device.
+      deliverNotifications([at("ntf_updated_0.1.6", older), at("ntf_updated_0.1.7", newer)], () => "/settings?tab=about")
+      assert.equal(taken.length, 1)
+      again()
     } finally {
       stop()
       delete (globalThis as unknown as { window?: unknown }).window

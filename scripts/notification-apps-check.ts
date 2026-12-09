@@ -1293,6 +1293,9 @@ async function main() {
     assert.deepEqual(await noteVersion(d, "0.4.2"), { kind: "rollback" })
     assert.equal((await db.getAll<Notification>("notifications")).length, 5)
     assert.deepEqual(await noteVersion(d, "0.5.1"), { kind: "updated", from: "0.4.2", told: 5 })
+    // Only the newest version's note waits: the 0.5.0 ones nobody had read are read now.
+    const after = await db.getAll<Notification>("notifications")
+    assert.deepEqual(after.filter((entry) => !entry.read).map((entry) => entry.targetId), ["0.5.1", "0.5.1", "0.5.1", "0.5.1", "0.5.1"])
     assert.equal(compareVersions("0.10.0", "0.9.9")! > 0, true, "numbers, not text")
     assert.equal(compareVersions("1.0.0", "1.0.0-beta"), 0)
     assert.equal(compareVersions("v2.0.0", "1.9.9")! > 0, true)

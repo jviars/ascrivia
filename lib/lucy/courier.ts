@@ -10,7 +10,9 @@ import type { BadgeAward } from "@/lib/community/types"
 
 export type LucyDelivery =
   | { kind: "keepsake"; key: string; badgeId: string }
-  | { kind: "notification"; key: string; view: NotificationView; href: string }
+  // `readIds` are marked read on the server when the writer takes it from her, so no other device brings it
+  // again: the notification, and any older update notes it stands in for.
+  | { kind: "notification"; key: string; view: NotificationView; href: string; readIds: string[] }
 
 type Courier = (delivery: LucyDelivery, done: () => void) => void
 
@@ -84,22 +86,29 @@ const writeDelivered = (ids: string[]) => {
 }
 
 // From the bell's list, so Lucy never asks the server for anything herself. Each notification is
-// brought once on this device, even across reloads.
+// brought once on this device, even across reloads, and once taken it's read on the server, so other
+// devices don't bring it either. Of several "Ascrivia was updated" notes, only the newest comes: the older
+// ones are taken with it.
 export function deliverNotifications(views: NotificationView[], hrefFor: (view: NotificationView) => string) {
   const delivered = readDelivered()
   const already = new Set(delivered)
   const now = Date.now()
+  const updates = views
+    .filter(({ notification }) => notification.kind === "updated" && !notification.read)
+    .sort((left, right) => right.notification.createdAt.localeCompare(left.notification.createdAt))
+  const superseded = updates.slice(1).map(({ notification }) => notification.id)
   const due = views
     .filter(({ notification }) => {
-      if (notification.read || already.has(notification.id) || !LUCY_KINDS.has(notification.kind)) return false
+      if (notification.read || already.has(notification.id) || superseded.includes(notification.id) || !LUCY_KINDS.has(notification.kind)) return false
       const age = now - Date.parse(notification.createdAt)
       return Number.isFinite(age) && age < FRESH_MS
     })
     .sort((left, right) => right.notification.createdAt.localeCompare(left.notification.createdAt))
     .slice(0, NOTIFICATIONS_AT_ONCE)
   if (due.length === 0) return
-  writeDelivered([...delivered, ...due.map(({ notification }) => notification.id)])
+  writeDelivered([...delivered, ...due.map(({ notification }) => notification.id), ...superseded])
   for (const view of due.reverse()) {
-    sendWithLucy({ kind: "notification", key: `notification:${view.notification.id}`, view, href: hrefFor(view) })
+    const readIds = [view.notification.id, ...(view.notification.kind === "updated" ? superseded : [])]
+    sendWithLucy({ kind: "notification", key: `notification:${view.notification.id}`, view, href: hrefFor(view), readIds })
   }
 }

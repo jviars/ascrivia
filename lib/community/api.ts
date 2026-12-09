@@ -677,7 +677,8 @@ export interface CommunityApi {
 
   // Notifications
   listNotifications(): Promise<NotificationView[]>
-  markNotificationsRead(): Promise<void>
+  // All of the writer's unread notifications, or only these (what they took from Lucy), so every device knows.
+  markNotificationsRead(ids?: string[]): Promise<void>
 
   // Reading a shared manuscript: reactions, how far readers got, and the writer's view of both
   addReaderReaction(shareId: string, input: { chapterId: string; quote: string; kind: ReactionKind }): Promise<void>

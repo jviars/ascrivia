@@ -8,6 +8,7 @@ import { useAppearance } from "@/components/appearance/appearance-provider"
 import { usePageVisible, usePrefersReducedMotion } from "@/components/appearance/use-environment"
 import { BadgeToast } from "@/components/community/badge-celebration"
 import { Lucy, LucyItemSprite } from "@/components/lucy/lucy"
+import { getCommunity } from "@/lib/cloud/client"
 import { getBadge } from "@/lib/community/badges"
 import { formatRelativeTime } from "@/lib/community/text"
 import { registerLucyCourier, type LucyDelivery } from "@/lib/lucy/courier"
@@ -83,7 +84,7 @@ function placesFor(width: number) {
   return { start: width + walkWidth, stop, leave: width + walkWidth }
 }
 
-function LucyVisit({ contents, onFinished }: { contents: Contents; onFinished: () => void }) {
+function LucyVisit({ contents, onTaken, onFinished }: { contents: Contents; onTaken: () => void; onFinished: () => void }) {
   const reducedMotion = usePrefersReducedMotion()
   const visible = usePageVisible()
   const [places] = useState(() => placesFor(window.innerWidth))
@@ -141,9 +142,12 @@ function LucyVisit({ contents, onFinished }: { contents: Contents; onFinished: (
     return () => window.clearTimeout(gone)
   }, [phase, places, reducedMotion])
 
+  const takenRef = useRef(onTaken)
+  takenRef.current = onTaken
   const take = useCallback(() => {
     setTaken(true)
     setPhase("thanks")
+    takenRef.current()
   }, [])
 
   const walking = phase === "enter" || (phase === "exit" && !reducedMotion)
@@ -256,6 +260,8 @@ function LucyVisit({ contents, onFinished }: { contents: Contents; onFinished: (
 interface Visit {
   key: string
   contents: Contents
+  // Notifications to mark read when the writer takes it.
+  readIds: string[]
   done: () => void
 }
 
@@ -284,7 +290,7 @@ export function LucyCourier() {
           done()
           return
         }
-        setWaiting({ key: delivery.key, contents, done })
+        setWaiting({ key: delivery.key, contents, readIds: delivery.kind === "notification" ? delivery.readIds : [], done })
       }),
     [],
   )
@@ -307,6 +313,12 @@ export function LucyCourier() {
     <LucyVisit
       key={visit.key}
       contents={visit.contents}
+      onTaken={() => {
+        if (visit.readIds.length === 0) return
+        getCommunity()
+          .markNotificationsRead(visit.readIds)
+          .catch((error: unknown) => console.error("Couldn't mark Lucy's note read:", error))
+      }}
       onFinished={() => {
         setVisit(null)
         visit.done()
