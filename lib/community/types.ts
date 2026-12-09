@@ -529,6 +529,8 @@ export type NotificationKind =
   // A critique swap: an offer on theirs, their offer picked, or notes finished (lib/server/critique-swaps.ts).
   // Always has a link.
   | "critique-swap"
+  // A round-robin story they wrote in is finished (lib/server/round-robin.ts); targetId is the story.
+  | "round-robin"
 
 export interface Notification extends CloudRecord {
   userId: string

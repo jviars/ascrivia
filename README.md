@@ -248,7 +248,8 @@ leave notes and reactions on the lines. Your notes and research stay yours. Or s
 with what you'd like from a reader, take an offer of someone's piece in return, and read each other's.
 
 **The circle.** A board with threads and replies, sprints to write beside each other, the circle's own
-pages, an activity feed with cheers, and a members list. Everyone in the circle is a friend of
+pages, round-robin stories written a passage at a time (each writer sees only the one before theirs),
+an activity feed with cheers, and a members list. Everyone in the circle is a friend of
 everyone else. The owner and co-owners invite people, remove what shouldn't be there, and can leave a
 note across the top of every page.
 

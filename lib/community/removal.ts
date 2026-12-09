@@ -118,6 +118,8 @@ export async function deleteAccountData(kernel: ForumKernel, userId: string, opt
     ["critiqueSwaps", { ownerId: userId }],
     ["critiqueSwaps", { partnerId: userId }],
     ["critiqueOffers", { fromId: userId }],
+    // Their passages in round-robin stories. Stories they started go on without them.
+    ["roundRobinPassages", { authorId: userId }],
     ["siteRoles", { userId }],
     ["feedback", { userId }],
     // The owner's spare keys, if they had them.

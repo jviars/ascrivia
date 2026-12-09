@@ -2,7 +2,7 @@
 
 import { useState } from "react"
 import Link from "next/link"
-import { ArrowLeftRight, BookOpen, CalendarClock, Timer, UserPlus, Users } from "lucide-react"
+import { ArrowLeftRight, BookOpen, CalendarClock, Feather, Timer, UserPlus, Users } from "lucide-react"
 import { Panel } from "@/components/community/community-shell"
 import { PlanSprintDialog } from "@/components/community/sprints"
 import { UserAvatar } from "@/components/community/user-avatar"
@@ -131,10 +131,12 @@ export function CirclePagesPanel() {
   )
 }
 
-// Things to do with the circle's other writers: swap pages for notes, read a book together.
+// Things to do with the circle's other writers: swap pages for notes, write a story together, read a book
+// together.
 export function CircleTogetherPanel() {
   const links = [
     { href: "/community/swaps", icon: ArrowLeftRight, label: "Critique swaps", note: "Read someone's pages, and they read yours" },
+    { href: "/community/round-robin", icon: Feather, label: "Round-robin stories", note: "Write a story a passage at a time, blind" },
     { href: "/library/clubs", icon: Users, label: "Book clubs", note: "Read a book together, a chapter at a time" },
   ]
   return (

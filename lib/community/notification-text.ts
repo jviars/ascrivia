@@ -16,6 +16,7 @@ export const LUCY_KINDS: ReadonlySet<NotificationKind> = new Set<NotificationKin
   "co-writer-granted",
   "share-granted",
   "critique-swap",
+  "round-robin",
   "submission-follow-up",
   "new-chapter",
   "new-book",
@@ -53,6 +54,8 @@ export function notificationHref(notification: Pick<Notification, "kind" | "link
       return "/settings?tab=people"
     case "critique-swap":
       return "/community/swaps"
+    case "round-robin":
+      return targetId ? `/community/round-robin/${targetId}` : "/community/round-robin"
     case "submission-follow-up":
       return "/submissions"
     case "hosting":

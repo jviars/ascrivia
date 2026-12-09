@@ -76,6 +76,10 @@ export const CLOUD_COLLECTIONS = [
   // the server reads them.
   "critiqueSwaps",
   "critiqueOffers",
+  // Round-robin stories and their passages (lib/server/round-robin.ts). Only the server reads them, and
+  // sends a story whole only once it's finished.
+  "roundRobins",
+  "roundRobinPassages",
 ] as const
 
 export type CloudCollection = (typeof CLOUD_COLLECTIONS)[number]
