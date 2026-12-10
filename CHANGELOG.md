@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.1.81] - 2026-12-10
+
 ### Added
 - Print layout. The sheet of paper in the writing toolbar (or the switch beside the page count, or Settings → Appearance) sets the page you're writing on the PDF manuscript's own sheets, letter size with a desk between them: the same margins, type and spacing, so each sheet ends on the word the PDF's page does, and a scene that starts partway down a page starts there, under the titles the PDF prints above it. Type, select, copy and click across a page end as on one long page; the caret stays in sight as words move onto the next sheet, and a friend typing in the same scene never moves the page you're reading. Blank lines, which the PDF leaves out, fold away too, except the one you're on. In a narrower window the sheets shrink to fit, and where even that's too wide, as on a phone, the page shows as it always has until there's room.
 
