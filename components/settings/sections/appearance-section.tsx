@@ -37,6 +37,7 @@ export default function AppearanceSection() {
   const [paperAppearance, setPaperAppearance] = useState<PaperAppearance>("matched")
   const [typewriterScrolling, setTypewriterScrolling] = useState(false)
   const [showPageLines, setShowPageLines] = useState(true)
+  const [pageView, setPageView] = useState(false)
   const requested = params.get("view")
   const view: View = VIEWS.some((entry) => entry.value === requested) ? (requested as View) : "look"
 
@@ -48,6 +49,7 @@ export default function AppearanceSection() {
         setPaperAppearance(normalizePaperAppearance(prefs.paperAppearance))
         setTypewriterScrolling(prefs.typewriterScrolling === true)
         setShowPageLines(prefs.showPageLines !== false)
+        setPageView(prefs.pageView === true)
       })
       .catch((error) => console.error("Failed to load preferences:", error))
     return () => {
@@ -91,6 +93,11 @@ export default function AppearanceSection() {
           onShowPageLinesChange={(next) => {
             setShowPageLines(next)
             save("showPageLines", next)
+          }}
+          pageView={pageView}
+          onPageViewChange={(next) => {
+            setPageView(next)
+            save("pageView", next)
           }}
         />
       ) : null}

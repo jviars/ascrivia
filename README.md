@@ -235,7 +235,8 @@ as ways back in, are in [Configuration](#configuration).
 ## What's inside
 
 **Write.** Manuscripts with a binder (with a Trash), pages, notes and research, a series bible, a
-timeline of the story's days, a note to yourself for next time, and history you can compare and go back to. Compile to Word, PDF (print-ready, with your book's design)
+timeline of the story's days, a note to yourself for next time, and history you can compare and go back to. Write on
+the manuscript's own pages in Print layout, each sheet ending where the PDF's will. Compile to Word, PDF (print-ready, with your book's design)
 or EPUB, or to Markdown and plain text. Bring in a Scrivener project, a Word file or RTF.
 
 **Write together, live.** Share a project with anyone in the circle, as someone who can read, comment,

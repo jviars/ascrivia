@@ -54,7 +54,7 @@ export const LETTER_SPEC: PdfPageSpec = {
 }
 
 const TITLE_GAP = 18
-const HEADING_GAP = 10
+export const HEADING_GAP = 10
 const TEXT_WIDTH = PDF_PAGE.width - PDF_PAGE.margin * 2
 
 export const REGULAR_FONT_FILE = "DejaVuSerif.ttf"
@@ -102,6 +102,18 @@ export interface PdfDocumentPages {
   lastPage: number
   blocks: PdfBlock[]
   pageStarts: PdfPageStart[]
+  // For Page view in the editor (components/page-view.tsx): where the document's own text begins on
+  // its first page and ends on its last, in points down from the top of the page's first line, and what
+  // else prints on those two pages, above it and below it. A document that opens with the title printed
+  // above it starts where that title is, since its opening line stands in for it.
+  startPage: number
+  startOffset: number
+  endOffset: number
+  leadIn: PdfLine[]
+  leadOut: PdfLine[]
+  // The document's opening line is printed as its title, in the title's place and alignment.
+  opensWithTitle: boolean
+  titleAlign: "left" | "center"
 }
 
 export interface PdfLayout {
@@ -166,11 +178,16 @@ export const readPdfFont = (filename: string): Promise<Uint8Array> => {
   return loading
 }
 
-export const embedPdfFonts = async (pdf: PDFDocument): Promise<PdfLayoutFonts> => {
+// The manuscript sets its type without ligatures, as the editor does (ProseMirror turns them off to
+// keep the caret where it belongs), so its lines break where the editor's do in Print layout.
+const NO_LIGATURES = { liga: false, clig: false, calt: false }
+
+export const embedPdfFonts = async (pdf: PDFDocument, options: { ligatures?: boolean } = {}): Promise<PdfLayoutFonts> => {
   pdf.registerFontkit(fontkit)
   const [regularBytes, boldBytes] = await Promise.all([readPdfFont(REGULAR_FONT_FILE), readPdfFont(BOLD_FONT_FILE)])
-  const regular = await pdf.embedFont(regularBytes, { subset: true })
-  const bold = await pdf.embedFont(boldBytes, { subset: true })
+  const features = options.ligatures ? undefined : NO_LIGATURES
+  const regular = await pdf.embedFont(regularBytes, { subset: true, features })
+  const bold = await pdf.embedFont(boldBytes, { subset: true, features })
   return { regular, bold, regularBytes, boldBytes }
 }
 
@@ -183,7 +200,12 @@ export interface BookPdfFonts extends PdfLayoutFonts {
 }
 
 export const embedBookPdfFonts = async (pdf: PDFDocument): Promise<BookPdfFonts> => {
-  const [base, italicBytes, boldItalicBytes] = await Promise.all([embedPdfFonts(pdf), readPdfFont(ITALIC_FONT_FILE), readPdfFont(BOLD_ITALIC_FONT_FILE)])
+  // A designed book keeps its ligatures; its pages are typeset on their own (lib/book-typeset.ts).
+  const [base, italicBytes, boldItalicBytes] = await Promise.all([
+    embedPdfFonts(pdf, { ligatures: true }),
+    readPdfFont(ITALIC_FONT_FILE),
+    readPdfFont(BOLD_ITALIC_FONT_FILE),
+  ])
   const italic = await pdf.embedFont(italicBytes, { subset: true })
   const boldItalic = await pdf.embedFont(boldItalicBytes, { subset: true })
   return { ...base, italic, boldItalic, italicBytes, boldItalicBytes }
@@ -331,6 +353,37 @@ const measureFor = (fonts: PdfLayoutFonts, weight: PdfFontWeight, size: number) 
   }
 }
 
+// Where a line may break inside a word, as browsers decide it (Unicode's line breaking rules), so the
+// editor's Page view and the PDF end their lines on the same words.
+const QUOTE_MARKS = new Set(['"', "'", "“", "”", "‘", "’", "«", "»", "‹", "›"])
+const NO_BREAK_BEFORE = new Set(["-", "‐", "–", "?", "!", "…", ",", ".", ";", ":", ")", "]", "}"])
+const BREAK_AFTER = new Set(["-", "‐", "–", "—", "…", "?", "!"])
+const EM_DASH = "—"
+
+const canBreakBetween = (before: string, after: string) => {
+  // Quote marks hold on to what's on either side of them.
+  if (QUOTE_MARKS.has(before) || QUOTE_MARKS.has(after)) return false
+  if (before === EM_DASH && after === EM_DASH) return false
+  if (NO_BREAK_BEFORE.has(after)) return false
+  if (BREAK_AFTER.has(before)) return true
+  // An em dash may also start a line.
+  return after === EM_DASH && before !== "(" && before !== "["
+}
+
+// A word (no spaces) in the pieces a line may end between: after a hyphen or dash, an ellipsis, or a ? or !
+// that runs into the next word, and before an em dash.
+export const wordPieces = (word: string): string[] => {
+  const pieces: string[] = []
+  let from = 0
+  for (let index = 1; index < word.length; index += 1) {
+    if (!canBreakBetween(word[index - 1], word[index])) continue
+    pieces.push(word.slice(from, index))
+    from = index
+  }
+  pieces.push(word.slice(from))
+  return pieces
+}
+
 const wrapLine = (
   text: string,
   base: number,
@@ -352,38 +405,52 @@ const wrapLine = (
   for (const word of text.split(" ")) {
     const start = wordStart
     wordStart += word.length + 1
-    const wordWidth = measure(word)
+    let pieceStart = start
 
-    if (current) {
-      const nextWidth = currentWidth + spaceWidth + wordWidth
-      if (nextWidth <= maxWidth) {
-        current = `${current} ${word}`
-        currentWidth = nextWidth
-        continue
+    wordPieces(word).forEach((piece, index) => {
+      const at = pieceStart
+      pieceStart += piece.length
+      const pieceWidth = measure(piece)
+
+      if (current) {
+        // The first piece of a word follows a space; the rest join the piece before them.
+        const nextWidth = currentWidth + (index === 0 ? spaceWidth : 0) + pieceWidth
+        if (nextWidth <= maxWidth) {
+          current = index === 0 ? `${current} ${piece}` : `${current}${piece}`
+          currentWidth = nextWidth
+          return
+        }
+        lines.push({ text: current, start: currentStart })
+        current = ""
       }
-      lines.push({ text: current, start: currentStart })
-      current = ""
-    }
 
-    if (wordWidth <= maxWidth) {
-      current = word
-      currentWidth = wordWidth
-      currentStart = start
-      continue
-    }
-
-    // A word wider than the line is cut wherever it runs out of room.
-    let remaining = word
-    let cutStart = start
-    while (remaining.length > 0) {
-      let cut = remaining.length
-      while (cut > 1 && measure(remaining.slice(0, cut)) > maxWidth) {
-        cut -= 1
+      if (pieceWidth <= maxWidth) {
+        current = piece
+        currentWidth = pieceWidth
+        currentStart = at
+        return
       }
-      lines.push({ text: remaining.slice(0, cut), start: cutStart })
-      remaining = remaining.slice(cut)
-      cutStart += cut
-    }
+
+      // A word wider than the line is cut wherever it runs out of room, and what's left of it
+      // starts the next line, which the following words may share.
+      let remaining = piece
+      let cutStart = at
+      while (remaining.length > 0) {
+        let cut = remaining.length
+        while (cut > 1 && measure(remaining.slice(0, cut)) > maxWidth) {
+          cut -= 1
+        }
+        if (cut === remaining.length) {
+          current = remaining
+          currentWidth = measure(remaining)
+          currentStart = cutStart
+          break
+        }
+        lines.push({ text: remaining.slice(0, cut), start: cutStart })
+        remaining = remaining.slice(cut)
+        cutStart += cut
+      }
+    })
   }
 
   if (current) lines.push({ text: current, start: currentStart })
@@ -487,6 +554,14 @@ export const layoutPdf = (source: PdfLayoutSource, fonts: PdfLayoutFonts, option
   let linesOnPage = 0
   let pendingBreak = false
   let current: PdfDocumentPages | null = null
+  // The lines on the page being filled, for a document's lead-in and lead-out in Page view.
+  let pageLines: PdfLine[] = []
+  // Runs once, for the next line placed, after that line has moved to a new page if it had to.
+  let onNextLine: ((page: number, offset: number) => void) | null = null
+  // The last title printed since any text: a document whose opening line repeats it starts there.
+  const titleStart: { current: { page: number; offset: number; leadIn: PdfLine[] } | null } = { current: null }
+  // The document whose last page is being filled; what follows it on that page is its lead-out.
+  let leadOutOf: PdfDocumentPages | null = null
 
   const newPage = () => {
     page = { lines: [] }
@@ -494,6 +569,7 @@ export const layoutPdf = (source: PdfLayoutSource, fonts: PdfLayoutFonts, option
     pageCount += 1
     cursorY = topBaseline
     linesOnPage = 0
+    pageLines = []
   }
 
   // A book's sections open on a right-hand page.
@@ -514,6 +590,12 @@ export const layoutPdf = (source: PdfLayoutSource, fonts: PdfLayoutFonts, option
     }
     if (cursorY - spec.lineHeight < spec.bottom) newPage()
 
+    if (onNextLine) {
+      const run = onNextLine
+      onNextLine = null
+      run(pageCount, topBaseline - cursorY)
+    }
+
     if (current && block !== undefined) {
       if (current.firstPage === 0) current.firstPage = pageCount
       if (linesOnPage === 0) current.pageStarts.push({ page: pageCount, block, offset: line.start })
@@ -527,10 +609,16 @@ export const layoutPdf = (source: PdfLayoutSource, fonts: PdfLayoutFonts, option
       }
     }
 
-    if (keepLines && line.text) {
+    if (line.text) {
       const left = leftMarginOf(spec, pageCount)
       const x = align === "center" ? Math.max(left, left + (textWidth - measureFor(fonts, weight, size)(line.text)) / 2) : left
-      page.lines.push({ text: line.text, x, y: cursorY, size, weight })
+      const placed: PdfLine = { text: line.text, x, y: cursorY, size, weight }
+      pageLines.push(placed)
+      if (keepLines) page.lines.push(placed)
+      if (leadOutOf) {
+        if (leadOutOf.lastPage === pageCount) leadOutOf.leadOut.push(placed)
+        else leadOutOf = null
+      }
     }
 
     linesOnPage += 1
@@ -576,6 +664,9 @@ export const layoutPdf = (source: PdfLayoutSource, fonts: PdfLayoutFonts, option
     }
 
     if (segment.displayTitle) {
+      onNextLine = (page, offset) => {
+        titleStart.current = { page, offset, leadIn: pageLines.slice() }
+      }
       placeText(normalizePdfText(segment.displayTitle), "bold", spec.headingSize, HEADING_GAP, segment.titleAlign)
     }
 
@@ -593,9 +684,29 @@ export const layoutPdf = (source: PdfLayoutSource, fonts: PdfLayoutFonts, option
       lastPage: 0,
       blocks,
       pageStarts: [],
+      startPage: 0,
+      startOffset: 0,
+      endOffset: 0,
+      leadIn: [],
+      leadOut: [],
+      opensWithTitle: false,
+      titleAlign: segment.titleAlign === "center" ? "center" : "left",
     }
     documents[segment.id] = entry
     current = entry
+
+    const markStart = (page: number, offset: number, leadIn: PdfLine[]) => {
+      entry.startPage = page
+      entry.startOffset = offset
+      entry.leadIn = leadIn
+    }
+    const title = titleStart.current
+    if (segment.opensWithTitle && title) {
+      entry.opensWithTitle = true
+      markStart(title.page, title.offset, title.leadIn)
+    } else {
+      onNextLine = (page, offset) => markStart(page, offset, pageLines.slice())
+    }
 
     // An opening line that repeats the heading above it stays in `blocks`, so page starts still line up
     // with the editor's text, but it isn't printed.
@@ -617,11 +728,20 @@ export const layoutPdf = (source: PdfLayoutSource, fonts: PdfLayoutFonts, option
     })
 
     current = null
+    if (onNextLine) {
+      // Nothing printed: the document starts where its first line would have gone.
+      onNextLine = null
+      const fits = cursorY - spec.lineHeight >= spec.bottom && !(pendingBreak && linesOnPage > 0)
+      markStart(fits ? pageCount : pageCount + 1, fits ? topBaseline - cursorY : 0, fits ? pageLines.slice() : [])
+    }
     if (entry.firstPage === 0) {
       entry.firstPage = pageCount
       entry.lastPage = pageCount
     }
     if (segment.includeText && !placedText) cursorY -= spec.paragraphGap
+    entry.endOffset = entry.startPage > pageCount ? entry.startOffset : Math.max(entry.startOffset, topBaseline - cursorY)
+    leadOutOf = entry
+    if (placedText) titleStart.current = null
   }
 
   return {

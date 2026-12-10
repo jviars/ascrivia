@@ -55,6 +55,8 @@ interface AppearancePaneProps {
   onTypewriterScrollingChange: (enabled: boolean) => void
   showPageLines: boolean
   onShowPageLinesChange: (enabled: boolean) => void
+  pageView: boolean
+  onPageViewChange: (enabled: boolean) => void
 }
 
 // Every page font ships with Ascrivia, so any writer can set the page in any of them. Each choice is
@@ -101,6 +103,8 @@ export function AppearancePane({
   onTypewriterScrollingChange,
   showPageLines,
   onShowPageLinesChange,
+  pageView,
+  onPageViewChange,
 }: AppearancePaneProps) {
   const { activeTheme, pageLayout, setPageLayout, spotlight, setSpotlight } = useAppearance()
   const tones = themeTones(activeTheme.manifest.theme)
@@ -236,8 +240,15 @@ export function AppearancePane({
           />
         </SettingRow>
         <SettingRow
+          label="Print layout"
+          description="Shows each document on the pages of the PDF export as you write, sheet by sheet, each ending where the PDF's does. On a phone the page scrolls as one."
+          htmlFor="setting-page-view"
+        >
+          <Switch id="setting-page-view" checked={pageView} onCheckedChange={onPageViewChange} data-page-view-setting="true" />
+        </SettingRow>
+        <SettingRow
           label="Page lines"
-          description="Marks where each page of the PDF export ends while you write."
+          description="Marks where each page of the PDF export ends while you write, when Print layout is off."
           htmlFor="setting-page-lines"
         >
           <Switch

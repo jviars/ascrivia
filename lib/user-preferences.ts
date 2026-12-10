@@ -102,6 +102,8 @@ export interface UserPreferences {
   typewriterScrolling: boolean
   paperAppearance: PaperAppearance
   showPageLines: boolean
+  // Print layout: the writing room shows each document on the PDF's own sheets (components/page-view.tsx).
+  pageView: boolean
   // Equipped pack items. Each kind is chosen on its own, so writers can mix creators.
   themeId: string
   companionId: string | null
@@ -138,6 +140,7 @@ const defaultPreferences: UserPreferences = {
   typewriterScrolling: false,
   paperAppearance: "matched",
   showPageLines: true,
+  pageView: false,
   themeId: CLASSIC_THEME_ID,
   companionId: null,
   atmosphereId: null,
@@ -163,6 +166,7 @@ function normalizePreferences(raw: unknown): UserPreferences {
     typewriterScrolling: value.typewriterScrolling === true,
     paperAppearance: normalizePaperAppearance(value.paperAppearance),
     showPageLines: value.showPageLines !== false,
+    pageView: value.pageView === true,
     themeId: isValidPackId(value.themeId) ? value.themeId : CLASSIC_THEME_ID,
     companionId: optionalPackId(value.companionId),
     atmosphereId: optionalPackId(value.atmosphereId),

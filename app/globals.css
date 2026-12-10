@@ -2048,6 +2048,25 @@ button.glass-pill-title:hover {
   font-display: block;
 }
 
+/* Print layout sets text in these: the PDF's regular face for body text and its bold face for headings,
+   each alone in its family, so italics and bold within them are slanted or thickened from that face and
+   keep its widths, as the PDF does when it prints them in that face. Lines then break where the PDF's do. */
+@font-face {
+  font-family: "Ascrivia PDF Text";
+  src: url("/fonts/DejaVuSerif.ttf") format("truetype");
+  font-weight: 400;
+  font-style: normal;
+  font-display: block;
+}
+
+@font-face {
+  font-family: "Ascrivia PDF Heading";
+  src: url("/fonts/DejaVuSerif-Bold.ttf") format("truetype");
+  font-weight: 700;
+  font-style: normal;
+  font-display: block;
+}
+
 .page-preview-scroll {
   overflow: auto;
   overscroll-behavior: contain;
@@ -5149,4 +5168,174 @@ button.e-reader-float-place:hover {
 /* A reply posted since the reader last opened the thread. */
 .thread-comment-new {
   box-shadow: inset 3px 0 0 hsl(var(--primary) / 0.55);
+}
+
+/* Print layout (components/page-view.tsx): the document on the PDF manuscript's own sheets, in its own type,
+   sizes and spacing, so each page ends where the PDF's does. Every size comes from the wrapper's --pv-*
+   values, in points scaled to the pane. The sheets are drawn behind the text; the gaps between them are
+   invisible spacers in the text that page view sizes itself. */
+.editor-wrapper[data-page-view] {
+  width: var(--pv-sheet-width);
+  max-width: none;
+  margin: 1.5rem auto 3rem;
+  overflow: visible;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+}
+
+.editor-wrapper[data-page-view] > .editor {
+  z-index: 1;
+  min-height: 0;
+  padding: calc(var(--pv-first-line) + var(--pv-lead)) calc(var(--pv-sheet-width) - var(--pv-margin) - var(--pv-column)) 0
+    var(--pv-margin);
+}
+
+html:root .editor-wrapper[data-page-view] .ProseMirror {
+  max-width: none;
+  min-height: 0;
+  font-family: "Ascrivia PDF Text", serif;
+  font-synthesis: weight style;
+  font-size: var(--pv-body);
+  line-height: var(--pv-line);
+  /* As the PDF sets its lines: glyphs at their own widths (no kerning; ProseMirror already turns
+     ligatures off, and so does the PDF), a space at a line's end hanging past the margin rather than
+     pushing the line's last word down, and no hyphens. */
+  font-kerning: none;
+  white-space: pre-wrap;
+  hyphens: manual;
+  transition: none;
+}
+
+html:root .editor-wrapper[data-page-view] .ProseMirror :is(p, li, ul, ol, h1, h2, h3) {
+  margin: 0;
+  padding: 0;
+  text-indent: 0;
+  hyphens: manual;
+}
+
+html:root .editor-wrapper[data-page-view] .ProseMirror p {
+  margin-bottom: var(--pv-paragraph-gap);
+  font-size: var(--pv-body);
+  line-height: var(--pv-line);
+}
+
+html:root .editor-wrapper[data-page-view] .ProseMirror :is(h1, h2, h3),
+html:root .editor-wrapper[data-page-view][data-pv-title] .ProseMirror > :first-child {
+  margin-bottom: var(--pv-heading-gap);
+  font-family: "Ascrivia PDF Heading", serif;
+  font-size: var(--pv-heading);
+  font-weight: 700;
+  line-height: var(--pv-line);
+  letter-spacing: normal;
+}
+
+/* The opening line the PDF prints as the document's title, aligned as the title is. */
+html:root .editor-wrapper[data-page-view][data-pv-title="center"] .ProseMirror > :first-child {
+  text-align: center;
+}
+
+/* The PDF prints list items as paragraphs at the margin; the markers stay, hanging in the margin. */
+html:root .editor-wrapper[data-page-view] .ProseMirror :is(ul, ol) {
+  list-style-position: outside;
+}
+
+/* Type marks the PDF doesn't print, and anything that would widen a line, are set aside on the sheet. */
+html:root .editor-wrapper[data-page-view] .ProseMirror :is(p, h1, h2, h3) [style] {
+  font-family: inherit !important;
+  font-size: inherit !important;
+  line-height: inherit !important;
+  letter-spacing: normal !important;
+}
+
+html:root .editor-wrapper[data-page-view] .ProseMirror :is(p, h1, h2, h3) :not(.page-gap) {
+  margin-inline: 0 !important;
+  padding-inline: 0 !important;
+  border-inline-width: 0 !important;
+}
+
+/* Spaces the PDF collapses: a paragraph's leading spaces (a Tab indent) and runs of more than one. */
+html:root .editor-wrapper[data-page-view] .ProseMirror .page-view-collapsed-space {
+  font-size: 0 !important;
+  /* With the paragraph's line height it would still stretch its line below the baseline. */
+  line-height: 0 !important;
+}
+
+/* A blank paragraph: the PDF leaves it out. The one the caret is in is drawn (components/page-view.tsx). */
+html:root .editor-wrapper[data-page-view] .ProseMirror .page-view-blank,
+html:root .editor-wrapper[data-page-view] .ProseMirror li:not(:has(> :not(.page-view-blank))) {
+  display: none;
+}
+
+.page-gap {
+  display: block;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+/* A page that ends partway through a paragraph: the gap floats below the line it follows, the full width
+   of the text, so the lines after it start below it and the line it follows breaks as it would anyway. */
+.page-gap-line {
+  float: left;
+  width: 100%;
+}
+
+/* A manual page break is a mark where its page's text stops. */
+html:root .editor-wrapper[data-page-view] .ProseMirror hr.page-break {
+  height: 0;
+  margin: 0;
+  background: none;
+}
+
+html:root .editor-wrapper[data-page-view] .ProseMirror hr.page-break::after {
+  top: 0;
+  left: 0;
+  transform: none;
+  padding: 0 0.5rem 0 0;
+}
+
+.page-sheets {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+}
+
+.page-sheet {
+  position: absolute;
+  left: 0;
+  width: var(--pv-sheet-width);
+  height: var(--pv-sheet-height);
+  border-radius: 2px;
+  background-color: hsl(var(--paper));
+  background-image: var(--paper-texture);
+  color: hsl(var(--paper-foreground));
+  box-shadow: var(--paper-shadow);
+}
+
+/* What else the PDF prints on the document's first and last sheets: a chapter's title, the scene before. */
+.page-sheet-text {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  fill: currentColor;
+  opacity: 0.32;
+  font-family: "Ascrivia PDF Serif", serif;
+  font-kerning: none;
+  white-space: pre;
+}
+
+/* On screen only: the PDF manuscript prints no page numbers. */
+.page-sheet-number {
+  position: absolute;
+  right: var(--pv-margin);
+  bottom: calc(var(--pv-margin) * 0.45);
+  color: color-mix(in srgb, currentColor 45%, transparent);
+  font-family: ui-sans-serif, system-ui, sans-serif;
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.04em;
 }

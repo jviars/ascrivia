@@ -485,6 +485,7 @@ export function WritingApp({ projectId, sprintEventId = null }: WritingAppProps)
   )
   const [typewriterScrolling, setTypewriterScrolling] = useState(false)
   const [showPageLines, setShowPageLines] = useState(true)
+  const [pageView, setPageView] = useState(false)
   const [pagePreview, setPagePreview] = useState<PagePreviewRequest | null>(null)
   const [compileDialogOpen, setCompileDialogOpen] = useState(false)
   const [selectedCompilePresetId, setSelectedCompilePresetId] = useState("")
@@ -646,6 +647,7 @@ export function WritingApp({ projectId, sprintEventId = null }: WritingAppProps)
         lastPersistedTypewriterRef.current = prefs.typewriterScrolling === true
         setPaperAppearance(normalizePaperAppearance(prefs.paperAppearance))
         setShowPageLines(prefs.showPageLines !== false)
+        setPageView(prefs.pageView === true)
       } catch (error) {
         console.error("Failed to load preferences:", error)
       } finally {
@@ -743,6 +745,13 @@ export function WritingApp({ projectId, sprintEventId = null }: WritingAppProps)
     })
   }, [])
 
+  const handlePageViewChange = useCallback((on: boolean) => {
+    setPageView(on)
+    updatePreference("pageView", on).catch((error) => {
+      console.error("Failed to persist the Page view preference:", error)
+    })
+  }, [])
+
   // Lays the compile out as PDF pages from the project as it stands right now.
   const openPagePreview = (target: { presetId?: string | null; documentId?: string | null; page?: number | null } = {}) => {
     const presetId = target.presetId || resolvePdfPresetId(projectSettings, selectedCompilePresetId)
@@ -765,8 +774,10 @@ export function WritingApp({ projectId, sprintEventId = null }: WritingAppProps)
       showPageLines,
       onShowPageLinesChange: handleShowPageLinesChange,
       onPreviewPages: (target) => openPagePreviewRef.current(target),
+      pageView,
+      onPageViewChange: handlePageViewChange,
     }),
-    [pagination, paginationFailed, showPageLines, handleShowPageLinesChange],
+    [pagination, paginationFailed, showPageLines, handleShowPageLinesChange, pageView, handlePageViewChange],
   )
 
   const showNotice = (message: string) => {
@@ -3714,6 +3725,8 @@ export function WritingApp({ projectId, sprintEventId = null }: WritingAppProps)
         }}
         showPageLines={showPageLines}
         onShowPageLinesChange={handleShowPageLinesChange}
+        pageView={pageView}
+        onPageViewChange={handlePageViewChange}
         accountProjectId={projectId}
         onOpenProject={(nextProjectId) => {
           setSettingsOpen(false)

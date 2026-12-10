@@ -1756,6 +1756,266 @@ const runPaginationTests = async (): Promise<SectionSummary> => {
   return summarizeSection("Pagination", results)
 }
 
+const runPrintLayoutTests = async (): Promise<SectionSummary> => {
+  const results: TestResult[] = []
+  const { layoutPdf, loadPdfLayoutFonts, embedPdfFonts, embedBookPdfFonts, wordPieces, LETTER_SPEC } = await import("../lib/pdf-layout")
+  const { PAGE_VIEW, paginateFlow, gapHeights, pageViewScaleFor, pageViewFits, pointsToPixels, leadOutLines } = await import("../lib/page-view")
+  const fonts = await loadPdfLayoutFonts()
+
+  results.push(
+    await runTest("print layout uses the manuscript PDF's own page, type and spacing", () => {
+      assert.equal(PAGE_VIEW.width, LETTER_SPEC.width)
+      assert.equal(PAGE_VIEW.height, LETTER_SPEC.height)
+      assert.equal(PAGE_VIEW.column, 468)
+      assert.equal(PAGE_VIEW.textHeight, 648)
+      assert.equal(PAGE_VIEW.lineHeight, LETTER_SPEC.lineHeight)
+      assert.equal(PAGE_VIEW.bodySize, LETTER_SPEC.bodySize)
+      // 40 lines of body text fit on a page, as in the PDF.
+      assert.equal(Math.floor(PAGE_VIEW.textHeight / PAGE_VIEW.lineHeight), 40)
+    }),
+  )
+
+  results.push(
+    await runTest("lines break inside a word only where browsers break them", () => {
+      assert.deepEqual(wordPieces("well-known"), ["well-", "known"])
+      assert.deepEqual(wordPieces("Solicitor—for"), ["Solicitor", "—", "for"])
+      assert.deepEqual(wordPieces("wait…what"), ["wait…", "what"])
+      assert.deepEqual(wordPieces("Really?No"), ["Really?", "No"])
+      // Quote marks hold on to their words; two em dashes stay together; nothing breaks before a period.
+      assert.deepEqual(wordPieces("“well-known”"), ["“well-", "known”"])
+      assert.deepEqual(wordPieces("“Yes,”"), ["“Yes,”"])
+      assert.deepEqual(wordPieces("so——"), ["so", "——"])
+      assert.deepEqual(wordPieces("(—)"), ["(—)"])
+      assert.deepEqual(wordPieces("e.g."), ["e.g."])
+    }),
+  )
+
+  results.push(
+    await runTest("a word too long for a line is cut, and what's left of it shares the next line", () => {
+      const long = "x".repeat(120)
+      const layout = layoutPdf(
+        { title: "Long", includeSynopsis: false, segments: [paginationSegment("doc", `<p>${long} and the rest</p>`)] },
+        fonts,
+        { keepLines: true },
+      )
+      // Below the book's title.
+      const lines = layout.pages[0].lines.slice(1).map((line) => line.text)
+      assert.equal(lines.length, 2)
+      assert.equal(lines[0] + lines[1].split(" ")[0], long)
+      assert.equal(lines[1].endsWith(" and the rest"), true)
+    }),
+  )
+
+  results.push(
+    await runTest("pdf pages say where a document's text begins and ends, and what prints around it", () => {
+      const first = `<p>${paginationParagraph(1, 30)}</p>`
+      const second = `<p>${paginationParagraph(2, 30)}</p>`
+      const layout = layoutPdf(
+        { title: "Two", includeSynopsis: false, segments: [paginationSegment("one", first), paginationSegment("two", second)] },
+        fonts,
+        { keepLines: true },
+      )
+      const one = layout.documents.one
+      const two = layout.documents.two
+      const printed = layout.pages[0].lines.map((line) => line.text)
+      // The book's title, then the first document's lines, then the second's.
+      const oneLines = printed.length - 1 - one.leadOut.length
+      assert.deepEqual(
+        one.leadIn.map((line) => line.text),
+        ["Two"],
+      )
+      assert.deepEqual(
+        two.leadIn.map((line) => line.text),
+        printed.slice(0, 1 + oneLines),
+      )
+      assert.deepEqual(
+        one.leadOut.map((line) => line.text),
+        printed.slice(1 + oneLines),
+      )
+      assert.equal([one.startPage, two.startPage].join(), "1,1")
+      assert.equal(one.endOffset - one.startOffset, oneLines * LETTER_SPEC.lineHeight + LETTER_SPEC.paragraphGap)
+      assert.equal(two.startOffset, one.endOffset)
+      assert.equal(one.opensWithTitle, false)
+    }),
+  )
+
+  results.push(
+    await runTest("a document whose opening line repeats its title starts where the title prints", () => {
+      const html = `<p>Scene One</p><p>${paginationParagraph(3, 30)}</p>`
+      const layout = layoutPdf(
+        {
+          title: "Titled",
+          includeSynopsis: false,
+          segments: [paginationSegment("doc", html, { displayTitle: "Scene One", includeTitle: true, opensWithTitle: true, titleAlign: "center" })],
+        },
+        fonts,
+        { keepLines: true },
+      )
+      const doc = layout.documents.doc
+      assert.equal(doc.opensWithTitle, true)
+      assert.equal(doc.titleAlign, "center")
+      assert.equal(doc.startPage, 1)
+      // It starts on the title's line, with only the book's title above it.
+      const atStart = layout.pages[0].lines.find((line) => LETTER_SPEC.height - LETTER_SPEC.top - line.y === doc.startOffset)
+      assert.equal(atStart?.text, "Scene One")
+      assert.deepEqual(
+        doc.leadIn.map((line) => line.text),
+        ["Titled"],
+      )
+    }),
+  )
+
+  results.push(
+    await runTest("the manuscript PDF sets its type without ligatures, as the editor does; designed books keep them", async () => {
+      const manuscript = await embedPdfFonts(await PDFDocument.create())
+      const book = await embedBookPdfFonts(await PDFDocument.create())
+      assert.equal(manuscript.regular.encodeText("fi").toString(), "<00010002>")
+      assert.equal(book.regular.encodeText("fi").toString().length < manuscript.regular.encodeText("fi").toString().length, true)
+    }),
+  )
+
+  const text = (top: number, lines: number, lineHeight = 16, gapAfter = 8) => ({
+    kind: "text" as const,
+    top,
+    bottom: top + lines * lineHeight,
+    lineHeight,
+    breakTop: top,
+    next: top + lines * lineHeight + gapAfter,
+  })
+  const flow = (...specs: Array<[kind: "text" | "block" | "page-break", lines: number]>) => {
+    let y = 0
+    return specs.map(([kind, lines]) => {
+      if (kind === "page-break") return { kind, top: y, bottom: y, lineHeight: 0, breakTop: y }
+      if (kind === "block") {
+        const unit = { kind, top: y, bottom: y + lines, lineHeight: 0, breakTop: y }
+        y += lines
+        return unit
+      }
+      const unit = text(y, lines)
+      y = unit.next
+      return { kind: unit.kind, top: unit.top, bottom: unit.bottom, lineHeight: unit.lineHeight, breakTop: unit.breakTop }
+    })
+  }
+
+  results.push(
+    await runTest("pages end between a paragraph's lines once 40 lines fill them", () => {
+      // One paragraph of 100 lines: pages of 40, 40 and 20 lines.
+      const breaks = paginateFlow(flow(["text", 100]), 648, 648)
+      assert.deepEqual(
+        breaks.map((entry) => [entry.unit, entry.line, entry.flowStart]),
+        [
+          [0, 40, 640],
+          [0, 80, 1280],
+        ],
+      )
+      // A first page that begins partway down holds fewer lines.
+      assert.deepEqual(
+        paginateFlow(flow(["text", 100]), 648 - 160, 648).map((entry) => entry.line),
+        [30, 70],
+      )
+    }),
+  )
+
+  results.push(
+    await runTest("the gap after a paragraph never carries over, and a manual break ends a page that has text", () => {
+      // 39 lines and its gap, then a paragraph whose first line still fits: it splits after one line.
+      const split = paginateFlow(flow(["text", 39], ["text", 5]), 648, 648)
+      assert.deepEqual(
+        split.map((entry) => [entry.unit, entry.line]),
+        [[1, 1]],
+      )
+      // 40 full lines: the next paragraph starts the next page whole.
+      const whole = paginateFlow(flow(["text", 40], ["text", 5]), 648, 648)
+      assert.deepEqual(
+        whole.map((entry) => [entry.unit, entry.line]),
+        [[1, 0]],
+      )
+      // A break with nothing above it on its page leaves no blank page.
+      const breaks = paginateFlow(flow(["page-break", 0], ["text", 3], ["page-break", 0], ["page-break", 0], ["text", 3]), 648, 648)
+      assert.deepEqual(
+        breaks.map((entry) => [entry.unit, entry.line]),
+        [[4, 0]],
+      )
+      // Something taller than a page stays where it is.
+      const tall = paginateFlow(flow(["block", 900], ["text", 2]), 648, 648)
+      assert.deepEqual(
+        tall.map((entry) => entry.unit),
+        [1],
+      )
+    }),
+  )
+
+  results.push(
+    await runTest("each page's text starts at the top of its sheet, with no drift over hundreds of pages", () => {
+      const pt = pointsToPixels(0.73)
+      const sheet = PAGE_VIEW.height * pt
+      const gap = PAGE_VIEW.gap * pt
+      const lead = 37.3 * pt
+      const breaks = Array.from({ length: 400 }, (_, index) => ({ unit: index, line: 0, flowStart: (index + 1) * 633.37 * pt + 0.013 * index }))
+      const heights = gapHeights(breaks, sheet, gap, lead)
+      let drawn = 0
+      breaks.forEach((entry, index) => {
+        assert.ok(heights[index] >= 0)
+        assert.equal(Number.isInteger(heights[index] * 64), true)
+        drawn += heights[index]
+        const sheetTop = (index + 1) * (sheet + gap) - lead
+        assert.ok(Math.abs(entry.flowStart + drawn - sheetTop) <= 1 / 128 + 1e-9, `page ${index + 2} is off by ${entry.flowStart + drawn - sheetTop}`)
+      })
+    }),
+  )
+
+  results.push(
+    await runTest("sheets shrink to fit a narrow pane, and a phone keeps its pages as they are", () => {
+      const fullWidth = PAGE_VIEW.width * pointsToPixels(1)
+      assert.equal(pageViewScaleFor(fullWidth + 200), 1)
+      assert.equal(pageViewScaleFor(fullWidth * 0.75), 0.75)
+      assert.equal(pageViewScaleFor(300), 0.6)
+      assert.equal(pageViewFits(fullWidth * 0.6), true)
+      assert.equal(pageViewFits(327), false)
+    }),
+  )
+
+  results.push(
+    await runTest("what follows a document on its last page moves with where its text ends on screen", () => {
+      const line = (text: string, offset: number) => ({ text, x: 72, y: LETTER_SPEC.height - LETTER_SPEC.top - offset, size: 12, weight: "regular" as const })
+      const after = [line("Next scene", 320), line("Last line", 640)]
+      // On screen the document ends 16 points later: the next scene follows it, and a line pushed past
+      // the page's text is left off.
+      const placed = leadOutLines(after, 300, 316)
+      assert.deepEqual(
+        placed.map((entry) => entry.text),
+        ["Next scene"],
+      )
+      assert.equal(placed[0].baseline, LETTER_SPEC.top + 320 + 16)
+    }),
+  )
+
+  results.push(
+    await runTest("print layout is a setting, a toolbar button and a switch by the page count", () => {
+      const editorSource = readFileSync(resolve(process.cwd(), "components/tiptap-editor.tsx"), "utf8")
+      const linesSource = readFileSync(resolve(process.cwd(), "components/page-lines.tsx"), "utf8")
+      const panesSource = readFileSync(resolve(process.cwd(), "components/settings/app-panes.tsx"), "utf8")
+      const preferencesSource = readFileSync(resolve(process.cwd(), "lib/user-preferences.ts"), "utf8")
+      const viewSource = readFileSync(resolve(process.cwd(), "components/page-view.tsx"), "utf8")
+      const cssSource = readFileSync(resolve(process.cwd(), "app/globals.css"), "utf8")
+      assert.equal(preferencesSource.includes("pageView: value.pageView === true"), true)
+      assert.equal(panesSource.includes("data-page-view-setting"), true)
+      assert.equal(editorSource.includes('data-page-view-toggle="toolbar"'), true)
+      assert.equal(linesSource.includes('data-page-view-toggle="popover"'), true)
+      assert.equal(editorSource.includes("PageView.configure({ controller: pageViewController })"), true)
+      // Gaps are never part of the document or its history, and a gap inside a paragraph floats so it
+      // never decides where a line breaks.
+      assert.equal(viewSource.includes('setMeta("addToHistory", false)'), true)
+      assert.equal(/\.page-gap-line\s*\{[^}]*float:\s*left/.test(cssSource), true)
+      // The browser sets lines as the PDF does: no kerning, spaces hanging at the line's end.
+      assert.equal(/font-kerning:\s*none/.test(cssSource), true)
+      assert.equal(/white-space:\s*pre-wrap/.test(cssSource), true)
+    }),
+  )
+
+  return summarizeSection("Print Layout", results)
+}
+
 const runSiteAddressTests = async (): Promise<SectionSummary> => {
   const results: TestResult[] = []
   const { MEDIA_POLICY, contentSecurityPolicy, securityHeaders } = await import("../lib/server/security-headers")
@@ -1934,6 +2194,7 @@ const main = async () => {
   sections.push(await runProjectSearchTests())
   sections.push(await runWritingToolsTests())
   sections.push(await runPaginationTests())
+  sections.push(await runPrintLayoutTests())
   sections.push(await runSiteAddressTests())
   sections.push(await runLicenseTests())
 

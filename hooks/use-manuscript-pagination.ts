@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react"
 import { buildCompileSegments, resolvePdfPresetId } from "@/lib/compile-pipeline"
-import { layoutPdf, loadPdfLayoutFonts, type PdfDocumentPages, type PdfPageStart } from "@/lib/pdf-layout"
+import { layoutPdf, loadPdfLayoutFonts, type PdfDocumentPages, type PdfLine, type PdfPageStart } from "@/lib/pdf-layout"
 import type { DocumentData, ProjectSettings, TreeNode } from "@/lib/project-types"
 
 export interface ManuscriptPagination {
@@ -32,6 +32,13 @@ const samePageStarts = (left: PdfPageStart[], right: PdfPageStart[]) =>
     return start.page === other.page && start.block === other.block && start.offset === other.offset
   })
 
+const sameLines = (left: PdfLine[], right: PdfLine[]) =>
+  left.length === right.length &&
+  left.every((line, index) => {
+    const other = right[index]
+    return line.text === other.text && line.x === other.x && line.y === other.y && line.size === other.size && line.weight === other.weight
+  })
+
 // Documents whose pages did not move keep the same object, so their editors skip the update.
 const reuseUnchanged = (
   previous: Record<string, PdfDocumentPages> | undefined,
@@ -47,7 +54,14 @@ const reuseUnchanged = (
       old.textIncluded === entry.textIncluded &&
       old.firstPage === entry.firstPage &&
       old.lastPage === entry.lastPage &&
-      samePageStarts(old.pageStarts, entry.pageStarts)
+      old.startPage === entry.startPage &&
+      old.startOffset === entry.startOffset &&
+      old.endOffset === entry.endOffset &&
+      old.opensWithTitle === entry.opensWithTitle &&
+      old.titleAlign === entry.titleAlign &&
+      samePageStarts(old.pageStarts, entry.pageStarts) &&
+      sameLines(old.leadIn, entry.leadIn) &&
+      sameLines(old.leadOut, entry.leadOut)
     merged[id] = unchanged ? old : entry
   }
   return merged

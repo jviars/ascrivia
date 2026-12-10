@@ -75,6 +75,8 @@ interface SettingsDialogProps {
   onPaperAppearanceChange?: (appearance: PaperAppearance) => void
   showPageLines?: boolean
   onShowPageLinesChange?: (enabled: boolean) => void
+  pageView?: boolean
+  onPageViewChange?: (enabled: boolean) => void
   // The account project open in the editor.
   accountProjectId?: string | null
   onOpenProject?: (projectId: string) => void
@@ -113,6 +115,8 @@ export function SettingsDialog({
   onPaperAppearanceChange,
   showPageLines = true,
   onShowPageLinesChange,
+  pageView = false,
+  onPageViewChange,
   accountProjectId = null,
   onOpenProject,
   onDownloadBackup,
@@ -227,6 +231,8 @@ export function SettingsDialog({
                 onTypewriterScrollingChange={(next) => onTypewriterScrollingChange?.(next)}
                 showPageLines={showPageLines}
                 onShowPageLinesChange={(next) => onShowPageLinesChange?.(next)}
+                pageView={pageView}
+                onPageViewChange={(next) => onPageViewChange?.(next)}
               />
             ) : null}
             {activePane.id === "atmosphere" ? <AtmospherePane /> : null}

@@ -37,6 +37,9 @@ export interface PageLinesContextValue {
   showPageLines: boolean
   onShowPageLinesChange: (show: boolean) => void
   onPreviewPages: (target: { documentId: string; page: number }) => void
+  // Print layout: each document on the PDF's own sheets (components/page-view.tsx).
+  pageView: boolean
+  onPageViewChange: (on: boolean) => void
 }
 
 export const PageLinesContext = createContext<PageLinesContextValue | null>(null)
@@ -278,6 +281,11 @@ interface PageStatusProps {
   estimatedPages: number
   scrollContainerRef: RefObject<HTMLDivElement | null>
   onGoToPosition: (pos: number | "start") => void
+  // Whether this editor can show Print layout (not on a phone), and whether it does now. In it
+  // `pages` gives the sheets' page numbers and `pageCount` the manuscript's.
+  pageViewAvailable?: boolean
+  pageViewActive?: boolean
+  pageCount?: number
 }
 
 // The page count in the status bar, and the page options behind it.
@@ -289,6 +297,9 @@ export function PageStatus({
   estimatedPages,
   scrollContainerRef,
   onGoToPosition,
+  pageViewAvailable = false,
+  pageViewActive = false,
+  pageCount,
 }: PageStatusProps) {
   const context = usePageLinesContext()
   const estimate = <span>~{estimatedPages} {estimatedPages === 1 ? "page" : "pages"}</span>
@@ -312,8 +323,11 @@ export function PageStatus({
       pages={pages}
       context={context}
       pagination={context.pagination}
+      pageCount={pageCount ?? context.pagination.pageCount}
       scrollContainerRef={scrollContainerRef}
       onGoToPosition={onGoToPosition}
+      pageViewAvailable={pageViewAvailable}
+      pageViewActive={pageViewActive}
     />
   )
 }
@@ -325,8 +339,11 @@ interface PageIndicatorProps {
   pages: PdfDocumentPages
   context: PageLinesContextValue
   pagination: ManuscriptPagination
+  pageCount: number
   scrollContainerRef: RefObject<HTMLDivElement | null>
   onGoToPosition: (pos: number | "start") => void
+  pageViewAvailable: boolean
+  pageViewActive: boolean
 }
 
 // The page being worked on: the caret's page while the caret is on screen, otherwise the page in view.
@@ -359,8 +376,11 @@ function PageIndicator({
   pages,
   context,
   pagination,
+  pageCount,
   scrollContainerRef,
   onGoToPosition,
+  pageViewAvailable,
+  pageViewActive,
 }: PageIndicatorProps) {
   const { firstPage, lastPage } = pages
   const [page, setPage] = useState(firstPage)
@@ -368,6 +388,7 @@ function PageIndicator({
   const [draft, setDraft] = useState("")
   const inputId = useId()
   const switchId = useId()
+  const pageViewSwitchId = useId()
 
   useEffect(() => {
     const container = scrollContainerRef.current
@@ -423,16 +444,16 @@ function PageIndicator({
         <button
           type="button"
           className="page-indicator"
-          aria-label={`Page ${page} of ${pagination.pageCount}. Page options`}
+          aria-label={`Page ${page} of ${pageCount}. Page options`}
           data-page-indicator="true"
         >
-          Page {page} of {pagination.pageCount}
+          Page {page} of {pageCount}
         </button>
       </PopoverTrigger>
       <PopoverContent side="top" align="start" className="w-72 space-y-4" data-page-options="true">
         <div>
           <p className="text-sm font-semibold">
-            Page {page} of {pagination.pageCount}
+            Page {page} of {pageCount}
           </p>
           <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
             {range} Pages follow the {pagination.presetName} compile: {PDF_PAGE_DESCRIPTION}.
@@ -458,17 +479,37 @@ function PageIndicator({
             Go
           </Button>
         </form>
-        <div className="flex items-center justify-between gap-3">
-          <Label htmlFor={switchId} className="text-sm font-normal">
-            Show page lines
-          </Label>
-          <Switch
-            id={switchId}
-            checked={context.showPageLines}
-            onCheckedChange={context.onShowPageLinesChange}
-            data-page-lines-toggle="true"
-          />
-        </div>
+        {pageViewAvailable ? (
+          <div className="space-y-1">
+            <div className="flex items-center justify-between gap-3">
+              <Label htmlFor={pageViewSwitchId} className="text-sm font-normal">
+                Print layout
+              </Label>
+              <Switch
+                id={pageViewSwitchId}
+                checked={context.pageView}
+                onCheckedChange={context.onPageViewChange}
+                data-page-view-toggle="popover"
+              />
+            </div>
+            {context.pageView && !pageViewActive ? (
+              <p className="text-xs text-muted-foreground">The sheets show in a wider window.</p>
+            ) : null}
+          </div>
+        ) : null}
+        {pageViewActive ? null : (
+          <div className="flex items-center justify-between gap-3">
+            <Label htmlFor={switchId} className="text-sm font-normal">
+              Show page lines
+            </Label>
+            <Switch
+              id={switchId}
+              checked={context.showPageLines}
+              onCheckedChange={context.onShowPageLinesChange}
+              data-page-lines-toggle="true"
+            />
+          </div>
+        )}
         <Button
           type="button"
           variant="outline"

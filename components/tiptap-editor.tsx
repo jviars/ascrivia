@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect, useRef, useMemo, useCallback, useContext, type ReactNode } from "react"
+import { useState, useEffect, useRef, useMemo, useCallback, useContext, type MouseEvent as ReactMouseEvent, type ReactNode } from "react"
 import {
   BoldIcon,
   ItalicIcon,
@@ -27,6 +27,7 @@ import {
   BookmarkPlus,
   TextCursor,
   Highlighter,
+  FileIcon,
 } from "lucide-react"
 import { EditorLockContext } from "@/components/collab/room-lock"
 import { Button } from "@/components/ui/button"
@@ -73,6 +74,14 @@ import { reportKeystroke } from "@/lib/appearance/keystrokes"
 import { useSpotlightMode } from "@/components/appearance/appearance-provider"
 import { PromptDialog } from "@/components/prompt-dialog"
 import { PageLinesOverlay, PageStatus, usePageLinesContext, usePageStarts } from "@/components/page-lines"
+import {
+  PageSheets,
+  PageView,
+  PageViewController,
+  pageViewStyle,
+  usePageViewScale,
+  usePageViewSnapshot,
+} from "@/components/page-view"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { matchStoryEntities } from "@/lib/story-bible"
 import { STORY_ENTITY_TYPE_LABELS } from "@/lib/project-types"
@@ -253,6 +262,12 @@ export function TiptapEditor({
   const [toolbarFontFamily, setToolbarFontFamily] = useState<EditorFontFamilyId>("serif")
   const [wordCountDisplay, setWordCountDisplay] = useState(0)
   const scrollContainerRef = useRef<HTMLDivElement>(null)
+  // The same element, for what has to know when it appears (Print layout's scale).
+  const [scrollContainer, setScrollContainer] = useState<HTMLDivElement | null>(null)
+  const attachScrollContainer = useCallback((element: HTMLDivElement | null) => {
+    scrollContainerRef.current = element
+    setScrollContainer(element)
+  }, [])
   const paperRef = useRef<HTMLDivElement>(null)
   const formatToolbarRef = useRef<HTMLDivElement>(null)
   const [formatToolbarOverflows, setFormatToolbarOverflows] = useState(false)
@@ -287,6 +302,9 @@ export function TiptapEditor({
     setMounted(true)
   }, [])
 
+  // Print layout's measuring and gaps for this editor (components/page-view.tsx).
+  const [pageViewController] = useState(() => new PageViewController())
+
   const editor = useEditor({
     extensions: [
       // In a writing room the room keeps each writer's undo history instead.
@@ -301,6 +319,7 @@ export function TiptapEditor({
       RevisionPass,
       ReadAloudHighlight,
       SuggestionMode,
+      PageView.configure({ controller: pageViewController }),
       ...(collab ? [Collaboration.configure({ session: collab.session, page: selectedNode })] : []),
     ],
     // In a room the page's text comes from the room.
@@ -359,6 +378,46 @@ export function TiptapEditor({
   const pageLines = usePageLinesContext()
   const documentPages = pageLines?.pagination?.documents[selectedNode] ?? null
   const pageStarts = usePageStarts(editor, documentPages)
+
+  // Print layout needs a sheet's width of screen, so a phone keeps the page as one scroll.
+  const pageViewAvailable = !compactMode && Boolean(pageLines)
+  // Turned on, and drawn wherever a sheet fits: a phone keeps the document as it is.
+  const pageViewOn = pageViewAvailable && Boolean(pageLines?.pageView)
+  const pageViewFit = usePageViewScale(scrollContainer, pageViewOn)
+  const pageViewActive = pageViewOn && pageViewFit.fits
+  const pageViewScale = pageViewFit.scale
+  const pageViewSnapshot = usePageViewSnapshot(pageViewController)
+  useEffect(() => {
+    pageViewController.configure({ enabled: pageViewActive, scale: pageViewScale, pages: documentPages })
+  }, [pageViewController, pageViewActive, pageViewScale, documentPages])
+  // In Print layout the page numbers are the sheets'. They follow the PDF's, and if this document's
+  // sheets run past where the PDF ends it, the manuscript's count grows to match.
+  const sheetPages = useMemo(() => {
+    if (!pageViewActive || !documentPages?.textIncluded || pageViewSnapshot.firstPage === null) return documentPages
+    return { ...documentPages, firstPage: pageViewSnapshot.firstPage, lastPage: pageViewSnapshot.firstPage + pageViewSnapshot.sheets - 1 }
+  }, [pageViewActive, documentPages, pageViewSnapshot])
+  const sheetPageCount =
+    pageViewActive && pageLines?.pagination && documentPages && sheetPages
+      ? pageLines.pagination.pageCount + Math.max(0, sheetPages.lastPage - documentPages.lastPage)
+      : undefined
+
+  // A click in a sheet's margin, or on the desk between sheets, puts the caret on the nearest line.
+  const handlePageViewMouseDown = (event: ReactMouseEvent<HTMLDivElement>) => {
+    if (!editor || event.button !== 0 || !editor.isEditable) return
+    const view = editor.view
+    if (view.dom.contains(event.target as Node)) return
+    const box = view.dom.getBoundingClientRect()
+    const hit = view.posAtCoords({
+      left: Math.min(Math.max(event.clientX, box.left + 1), box.right - 1),
+      top: Math.min(Math.max(event.clientY, box.top + 1), box.bottom - 1),
+    })
+    if (!hit) return
+    event.preventDefault()
+    const { doc, selection } = view.state
+    const next = event.shiftKey ? TextSelection.create(doc, selection.anchor, hit.pos) : TextSelection.near(doc.resolve(hit.pos))
+    view.dispatch(view.state.tr.setSelection(next))
+    view.focus()
+  }
 
   // While this editor shows the page, the room keeps it in step through the editor itself.
   useEffect(() => {
@@ -1624,6 +1683,24 @@ export function TiptapEditor({
                 </TooltipTrigger>
                 <TooltipContent>Typewriter scrolling</TooltipContent>
               </Tooltip>
+              {pageViewAvailable ? (
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className={`${toolbarButtonClass} h-8 w-8 ${pageViewOn ? "bg-secondary" : ""}`}
+                      onClick={() => pageLines?.onPageViewChange(!pageViewOn)}
+                      aria-label="Print layout"
+                      aria-pressed={pageViewOn}
+                      data-page-view-toggle="toolbar"
+                    >
+                      <FileIcon className="h-4 w-4" />
+                    </Button>
+                  </TooltipTrigger>
+                  <TooltipContent>{pageViewOn && !pageViewActive ? "Print layout: shown in a wider window" : "Print layout"}</TooltipContent>
+                </Tooltip>
+              ) : null}
               <div className="flex items-center gap-1 px-1">
                 <Highlighter className="h-3.5 w-3.5 text-muted-foreground" />
                 <Select
@@ -1714,6 +1791,24 @@ export function TiptapEditor({
                 </TooltipTrigger>
                 <TooltipContent>Typewriter scrolling</TooltipContent>
               </Tooltip>
+              {pageViewAvailable ? (
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className={`${toolbarButtonClass} h-8 w-8 ${pageViewOn ? "bg-secondary" : ""}`}
+                      onClick={() => pageLines?.onPageViewChange(!pageViewOn)}
+                      aria-label="Print layout"
+                      aria-pressed={pageViewOn}
+                      data-page-view-toggle="toolbar"
+                    >
+                      <FileIcon className="h-4 w-4" />
+                    </Button>
+                  </TooltipTrigger>
+                  <TooltipContent>{pageViewOn && !pageViewActive ? "Print layout: shown in a wider window" : "Print layout"}</TooltipContent>
+                </Tooltip>
+              ) : null}
             </TooltipProvider>
             <Select
               value={linguisticFocus ?? "off"}
@@ -1739,8 +1834,8 @@ export function TiptapEditor({
           </div>
         )}
         <div
-          ref={scrollContainerRef}
-          className={`editor-scroll-container relative ${compactMode && !fillContainer ? "min-h-[320px] overflow-auto" : "flex-1 min-h-0 overflow-auto"} overflow-x-hidden editor-backdrop ${typewriterScrolling ? "is-typewriter" : ""}`}
+          ref={attachScrollContainer}
+          className={`editor-scroll-container relative ${compactMode && !fillContainer ? "min-h-[320px] overflow-auto" : "flex-1 min-h-0 overflow-auto"} ${pageViewActive ? "overflow-x-auto" : "overflow-x-hidden"} editor-backdrop ${typewriterScrolling ? "is-typewriter" : ""}`}
         >
           {desk}
           {findBarOpen && (
@@ -1817,9 +1912,14 @@ export function TiptapEditor({
             className={`editor-wrapper relative mx-auto my-4 ${typewriterScrolling ? "is-typewriter" : ""}`}
             data-paper={paperAppearance === "manuscript" ? "manuscript" : "theme"}
             data-spotlight={spotlight === "off" ? undefined : spotlight}
+            data-page-view={pageViewActive ? "true" : undefined}
+            data-pv-title={pageViewActive && documentPages?.textIncluded && documentPages.opensWithTitle ? documentPages.titleAlign : undefined}
+            style={pageViewActive ? pageViewStyle(pageViewScale, documentPages, pageViewSnapshot.sheets) : undefined}
+            onMouseDown={pageViewActive ? handlePageViewMouseDown : undefined}
           >
+            {pageViewActive ? <PageSheets snapshot={pageViewSnapshot} pages={documentPages} /> : null}
             <EditorContent editor={editor} className="editor" />
-            {editor && pageLines?.showPageLines && documentPages?.textIncluded ? (
+            {editor && !pageViewActive && pageLines?.showPageLines && documentPages?.textIncluded ? (
               <PageLinesOverlay editor={editor} store={pageStarts} firstPage={documentPages.firstPage} containerRef={paperRef} />
             ) : null}
           </div>
@@ -1927,12 +2027,15 @@ export function TiptapEditor({
             <span aria-hidden="true">·</span>
             <PageStatus
               editor={editor}
-              store={pageStarts}
+              store={pageViewActive ? pageViewController.starts : pageStarts}
               documentId={selectedNode}
-              pages={documentPages}
+              pages={sheetPages}
               estimatedPages={estimatedPages}
               scrollContainerRef={scrollContainerRef}
               onGoToPosition={goToPosition}
+              pageViewAvailable={pageViewAvailable}
+              pageViewActive={pageViewActive}
+              pageCount={sheetPageCount}
             />
           </div>
         </div>
