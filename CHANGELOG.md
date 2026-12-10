@@ -23,6 +23,7 @@ All notable changes to this project will be documented in this file.
 - What Ascrivia promises about AI is said the same way everywhere: "No AI writes or changes anyone's words, and no writing is given to an AI service." On About, in Settings → About, in the README and in CONTRIBUTING.md.
 - Listen's voice is Female or Male instead of a list of every voice the device has. When it reads with the device's own voice, it's one that reads on the device, never one that sends the text to a company's server to be read (some of Chrome's and Edge's do).
 - Ascrivia calls itself a writing and reading app: in the README, in the title and description a browser and a phone's home screen show, on About, and on the Docker image the next release publishes.
+- The README says what's new to write and read with: the timeline of the story, a note for next time, Listen in the reader, and Lucy on the desk.
 - The README's screenshot of the Library is from 0.1.7: Continue reading, the tabs, your own books beside the circle's and a series stacked as one card.
 - The README's screenshots show real books. The demo circle's writers are classic authors (Mary Shelley, Bram Stoker, H. G. Wells, Thoreau, Wilkie Collins and Jane Austen), their books are their own public-domain words, and the writing room, the reader, the desk, the circle's board and a published book are new screenshots from 0.1.7. A long word on a book's cover ("Frankenstein") is set a little smaller rather than broken at the edge.
 

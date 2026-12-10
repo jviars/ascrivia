@@ -234,8 +234,8 @@ as ways back in, are in [Configuration](#configuration).
 
 ## What's inside
 
-**Write.** Manuscripts with a binder (with a Trash), pages, notes and research, a series bible, history
-you can compare and go back to. Compile to Word, PDF (print-ready, with your book's design)
+**Write.** Manuscripts with a binder (with a Trash), pages, notes and research, a series bible, a
+timeline of the story's days, a note to yourself for next time, and history you can compare and go back to. Compile to Word, PDF (print-ready, with your book's design)
 or EPUB, or to Markdown and plain text. Bring in a Scrivener project, a Word file or RTF.
 
 **Write together, live.** Share a project with anyone in the circle, as someone who can read, comment,
@@ -256,13 +256,14 @@ note across the top of every page.
 **The shelf.** Publish a finished book or chapter to the circle's Library as a whole book, an
 excerpt or unlisted, with hearts, notes and follows. Following a book brings its new chapters from
 Lucy. The Library also holds the EPUBs, PDFs and comics (CBZ) each reader adds, kept to themselves or shared with
-the circle, and reads them like a printed page, with a dark mode for night, page turns that curl or slide, pictures in place, search inside a book, and highlights, notes and bookmarks of your own. Search, filter and sort it all in one place, see a series as one stack, put books on
+the circle, and reads them like a printed page, with a dark mode for night, page turns that curl or slide, pictures in place, search inside a book, highlights, notes and bookmarks of your own, and Listen, which reads a book aloud in a voice made on your device, with a sleep timer and the phone's lock screen. Search, filter and sort it all in one place, see a series as one stack, put books on
 shelves of your own, pick up where you left off on any device, and export the lot (a spreadsheet and your files).
 Read a book from the shelf together in a book club, at a pace you set, with a thread for each chapter that
 opens for each reader once they've read it.
 
 **Keep going.** Word goals, challenges the circle runs together, a submissions tracker, a
-year in writing, and keepsakes for showing up. Lucy brings them, and the news, to the writer.
+year in writing, and keepsakes for showing up. Lucy brings them, and the news, to the writer, and
+keeps them company on the desk while they write.
 
 **Make the desk yours.** The Stationer is a free catalogue of looks: themes, companions, atmosphere,
 typing sounds, page fonts and profile looks. Everything in it is free for everyone in the circle.
