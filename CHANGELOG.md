@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.1.8] - 2026-12-09
+
 ### Added
 - Listen in the e-reader. The headphones above the page read the book aloud from the top of the page you're on, a sentence at a time, lighting the sentence being read and turning the pages and chapters as it goes. Turn to another page and it carries on from there. Previous, next, pause and stop are in its panel, with the voice and the speed.
 - A new voice for Listen, in the reader and the writing room: choose Female or Male. It's made on your device, so the words never leave it. The first time, your browser downloads about 14 MB of it from your circle, and the next sentences are made while one is read. The voice comes in the circle's image (about 14 MB more), so the circle never fetches it from anywhere. A browser that can't run it reads with the device's own voice instead.
