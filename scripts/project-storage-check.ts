@@ -609,10 +609,13 @@ async function main() {
       { documentId: "doc-0", snapshot: snapshot(`d${ago}-pm`, daysAgo(ago, 21), `<p>${ago} evening</p>`) },
     ])
     await store.addSnapshots(record.id, old)
-    // A busy afternoon today, more than the page's ten.
+    // A busy start to today, more than the page's ten, all on today's date (minutes before now
+    // would cross into yesterday just after midnight).
+    const midnight = new Date()
+    midnight.setUTCHours(0, 0, 0, 0)
     const today = Array.from({ length: 30 }, (_, index) => ({
       documentId: "doc-0",
-      snapshot: snapshot(`t${String(index).padStart(2, "0")}`, new Date(Date.now() - (30 - index) * 60_000).toISOString(), `<p>today ${index}</p>`),
+      snapshot: snapshot(`t${String(index).padStart(2, "0")}`, new Date(midnight.getTime() + index * 1000).toISOString(), `<p>today ${index}</p>`),
     }))
     await store.addSnapshots(record.id, today.slice(0, 15))
     await store.addSnapshots(record.id, today.slice(15))
