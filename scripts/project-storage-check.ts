@@ -19,9 +19,9 @@ import {
 import { createLocalProjectStore, ProjectStoreError, type ProjectRecord, type ProjectStore } from "../lib/cloud/projects"
 import { createPostgresDb } from "../lib/cloud/postgres-db"
 import type { Share, User } from "../lib/community/types"
-import { buildProjectZip, loadProjectZip } from "../lib/project-io"
+import { buildProjectFile, loadProjectFile } from "../lib/project-io"
 import { canonicalJson, changedDocumentIds, fingerprintProject, projectState, stateFingerprint } from "../lib/project-fingerprint"
-import { computeContentHash, createEmptyProject, normalizeProject, type DocumentData, type DocumentSnapshot, type PageSnapshot, type QuillProject } from "../lib/project-types"
+import { computeContentHash, createEmptyProject, normalizeProject, type DocumentData, type DocumentSnapshot, type PageSnapshot, type AscriviaProject } from "../lib/project-types"
 import { openTestDatabase, testPrefix } from "./test-database"
 
 const testSql = process.env.COMMUNITY_TEST_DB === "postgres" ? openTestDatabase() : null
@@ -92,7 +92,7 @@ const storeFor = (db: CloudDb, userId: string | null): ProjectStore => {
 const page = (base: DocumentData, html: string): DocumentData => ({ ...base, content: html, wordCount: html.replace(/<[^>]*>/g, " ").split(/\s+/).filter(Boolean).length })
 
 // A novel of `chapters` pages of about `words` words each.
-const novel = (name: string, chapters: number, words = 300): QuillProject => {
+const novel = (name: string, chapters: number, words = 300): AscriviaProject => {
   const empty = createEmptyProject(name)
   const base = Object.values(empty.documents)[0]
   const documents: Record<string, DocumentData> = {}
@@ -116,13 +116,13 @@ const snapshot = (id: string, createdAt: string, content: string, extra: Partial
   ...extra,
 })
 
-const edit = (project: QuillProject, id: string, html: string): QuillProject => ({
+const edit = (project: AscriviaProject, id: string, html: string): AscriviaProject => ({
   ...project,
   documents: { ...project.documents, [id]: page(project.documents[id], html) },
 })
 
 // The save the editor sends: just the pages that changed since `saved`.
-const changesFrom = (project: QuillProject, saved: QuillProject | null) => {
+const changesFrom = (project: AscriviaProject, saved: AscriviaProject | null) => {
   const ids = changedDocumentIds(projectState(project), saved ? projectState(saved) : null)
   return { project: { ...project, documents: Object.fromEntries(ids.map((id) => [id, project.documents[id]])) }, documentIds: Object.keys(project.documents) }
 }
@@ -133,13 +133,13 @@ const storedDocs = async (db: CloudDb, projectId: string) =>
 const storedSnapshots = async (db: CloudDb, projectId: string) => db.query<StoredSnapshot>("snapshots", { where: { projectId }, limit: 1000 })
 
 // A project as it was kept before PROJECT_LAYOUT: whole pages, snapshots inside, in one record.
-const legacyRecord = (id: string, project: QuillProject, snapshotsByPage: Record<string, DocumentSnapshot[]>, revision = 7): ProjectRecord => ({
+const legacyRecord = (id: string, project: AscriviaProject, snapshotsByPage: Record<string, DocumentSnapshot[]>, revision = 7): ProjectRecord => ({
   id,
   ownerId: ADA,
   project: {
     ...project,
     documents: Object.fromEntries(Object.entries(project.documents).map(([pageId, document]) => [pageId, { ...document, snapshots: snapshotsByPage[pageId] ?? [] }])),
-  } as QuillProject,
+  } as AscriviaProject,
   revision,
   createdAt: "2026-09-01T00:00:00.000Z",
   updatedAt: "2026-09-02T00:00:00.000Z",
@@ -317,7 +317,7 @@ async function main() {
     await expectError(() => store.saveChanges(record.id, { project: record.project, documentIds: [] }, base), "invalid")
     await expectError(() => store.saveChanges(record.id, { project: { ...record.project, documents: { [ids[0]]: "text" as unknown as DocumentData } }, documentIds: ids }, base), "invalid")
     await expectError(() => store.saveChanges(record.id, { project: { ...record.project, documents: { __proto__: record.project.documents[ids[0]] } as never }, documentIds: ["__proto__"] }, base), "invalid")
-    await expectError(() => store.saveChanges(record.id, { project: { metadata: null } as unknown as QuillProject, documentIds: ids }, base), "invalid")
+    await expectError(() => store.saveChanges(record.id, { project: { metadata: null } as unknown as AscriviaProject, documentIds: ids }, base), "invalid")
     await expectError(() => store.saveChanges(record.id, null as never, base), "invalid")
     await expectError(() => store.saveChanges(record.id, changesFrom(record.project, null), { baseRevision: "1" as unknown as number }), "invalid")
     await expectError(() => store.saveChanges(42 as unknown as string, changesFrom(record.project, null), base), "not-found")
@@ -374,7 +374,7 @@ async function main() {
     const record = await store.create("Draft")
     const id = Object.keys(record.project.documents)[0]
     const old = snapshot("old-1", "2026-10-01T00:00:00.000Z", "<p>before</p>")
-    const sent = { ...record.project, documents: { [id]: { ...record.project.documents[id], content: "<p>after</p>", snapshots: [old] } } } as unknown as QuillProject
+    const sent = { ...record.project, documents: { [id]: { ...record.project.documents[id], content: "<p>after</p>", snapshots: [old] } } } as unknown as AscriviaProject
     const echoed = await store.save(record.id, sent, { baseRevision: record.revision })
     // An older browser checks the project it gets back against the one it sent.
     assert.equal(canonicalJson(echoed.project), canonicalJson(sent))
@@ -391,7 +391,7 @@ async function main() {
     const id = Object.keys(record.project.documents)[0]
     // Ascrivia for phones saves whole projects, with the snapshots it took inside each page (lib/project/project_model.dart in jviars/ascrivia-mobile).
     const taken = snapshot("snapshot-1791500000000-a1b2c", "2026-10-09T12:00:00.000Z", "<p>the first draft</p>", { note: "Before the rewrite" })
-    const sent = { ...record.project, documents: { [id]: { ...record.project.documents[id], content: "<p>the second draft</p>", snapshots: [taken] } } } as unknown as QuillProject
+    const sent = { ...record.project, documents: { [id]: { ...record.project.documents[id], content: "<p>the second draft</p>", snapshots: [taken] } } } as unknown as AscriviaProject
     await store.save(record.id, sent, { baseRevision: record.revision })
     // Opening the project again gives the page without them; its History asks for them apart.
     const reopened = await store.get(record.id)
@@ -529,7 +529,7 @@ async function main() {
     assert.ok(await store.get(record.id))
   })
 
-  await test("a .quill backup carries every snapshot, and importing it brings them back", async () => {
+  await test("a .ascrivia file carries every snapshot, and importing it brings them back", async () => {
     const db = makeDb()
     const store = storeFor(db, ADA)
     const record = await store.importProject(novel("Backed Up", 2))
@@ -539,8 +539,8 @@ async function main() {
     ])
     const exported = await store.exportSnapshots(record.id)
     assert.deepEqual(exported.map((entry) => `${entry.documentId}/${entry.snapshot.id}`), ["doc-0/s1", "doc-1/s2"])
-    const zip = await buildProjectZip((await store.get(record.id)).project, exported)
-    const loaded = await loadProjectZip(new Uint8Array(await zip.arrayBuffer()))
+    const zip = await buildProjectFile({ project: (await store.get(record.id)).project, snapshots: exported, draftCompleteAt: null, importedWords: 0, cover: null, series: null })
+    const loaded = await loadProjectFile(new Uint8Array(await zip.arrayBuffer()))
     const copy = await store.importProject(loaded.project, { snapshots: loaded.snapshots })
     assert.notEqual(copy.id, record.id)
     assert.equal((await store.getSnapshot(copy.id, "doc-0", "s1"))?.note, "first")

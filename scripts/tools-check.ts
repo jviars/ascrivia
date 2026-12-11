@@ -50,17 +50,17 @@ async function main() {
   const { yearCardSvg } = await import("../lib/year-card")
   const { loadBookLayoutFonts } = await import("../lib/pdf-layout")
   const { htmlToNode, manuscriptSchema } = await import("../lib/collab/schema")
-  type QuillProject = ReturnType<typeof createEmptyProject>
+  type AscriviaProject = ReturnType<typeof createEmptyProject>
 
   // A small novel: three chapters of two scenes, the second chapter named only by its number.
   const sentence = (seed: number) => {
     const words = "the light fell across the kitchen floor and she watched it move toward the door as if it were looking for someone".split(" ")
     return Array.from({ length: 30 }, (_, index) => words[(index * 7 + seed) % words.length]).join(" ")
   }
-  const novel = (): QuillProject => {
+  const novel = (): AscriviaProject => {
     const project = createEmptyProject("The Long Way Home")
     const base = Object.values(project.documents)[0]
-    const documents: QuillProject["documents"] = {}
+    const documents: AscriviaProject["documents"] = {}
     const chapters = ["The Kitchen", "Chapter 2", "Into the Dark Woods"].map((label, chapterIndex) => ({
       id: `ch${chapterIndex}`,
       label,

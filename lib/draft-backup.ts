@@ -1,7 +1,7 @@
 // What the editor keeps on this device: a copy of changes that couldn't reach the writer's account
 // yet, with any snapshots taken meanwhile. (How it tells a project changed is lib/project-fingerprint.ts.)
 
-import type { PageSnapshot, QuillProject } from "./project-types"
+import type { PageSnapshot, AscriviaProject } from "./project-types"
 import { extractEmbeddedSnapshots, normalizeProject } from "./project-types"
 
 export interface DraftWriteResult {
@@ -18,15 +18,15 @@ const storage = (): Storage | null => {
   }
 }
 
-const isProjectShape = (value: unknown): value is QuillProject => {
+const isProjectShape = (value: unknown): value is AscriviaProject => {
   if (!value || typeof value !== "object") return false
-  const project = value as Partial<QuillProject>
+  const project = value as Partial<AscriviaProject>
   return Boolean(project.metadata && Array.isArray(project.treeStructure) && project.documents)
 }
 
-// Snapshots go back inside their pages the way projects used to carry them, so a copy or a .quill file
+// Snapshots go back inside their pages the way projects used to carry them, so a copy or a backup file
 // holds them, and older copies and files read the same.
-export const withEmbeddedSnapshots = (project: QuillProject, snapshots: PageSnapshot[]): QuillProject => {
+export const withEmbeddedSnapshots = (project: AscriviaProject, snapshots: PageSnapshot[]): AscriviaProject => {
   if (snapshots.length === 0) return project
   const documents: Record<string, unknown> = { ...project.documents }
   for (const { documentId, snapshot } of snapshots) {
@@ -35,11 +35,11 @@ export const withEmbeddedSnapshots = (project: QuillProject, snapshots: PageSnap
     const list = Array.isArray(document.snapshots) ? (document.snapshots as unknown[]) : []
     documents[documentId] = { ...document, snapshots: [...list, snapshot] }
   }
-  return { ...project, documents } as QuillProject
+  return { ...project, documents } as AscriviaProject
 }
 
 export interface StoredDraft {
-  project: QuillProject
+  project: AscriviaProject
   snapshots: PageSnapshot[]
 }
 
@@ -65,7 +65,7 @@ const parseDraft = (raw: string | null): StoredDraft | null => {
 
 const UNSYNCED_PREFIX = "ascrivia-unsynced:"
 
-export const writeUnsyncedCopy = (projectId: string, project: QuillProject, snapshots: PageSnapshot[] = []): DraftWriteResult => {
+export const writeUnsyncedCopy = (projectId: string, project: AscriviaProject, snapshots: PageSnapshot[] = []): DraftWriteResult => {
   const store = storage()
   if (!store) return { ok: false, error: "This browser cannot keep a copy of your changes." }
   const key = `${UNSYNCED_PREFIX}${encodeURIComponent(projectId)}`

@@ -1,4 +1,4 @@
-import type { CompileOutputFormat, CompilePreset, CompileSeparator, QuillProject, SectionType, TitleAlign, TreeNode } from "./project-types"
+import type { CompileOutputFormat, CompilePreset, CompileSeparator, AscriviaProject, SectionType, TitleAlign, TreeNode } from "./project-types"
 import { getDefaultSectionLayouts } from "./project-types"
 import { formatLayoutTitle, layoutForSection, resolveBreakBefore, shouldSkipLayoutSegment } from "./compile-layouts"
 import { decodeHtmlEntities } from "./snapshot-utils"
@@ -194,7 +194,7 @@ export interface CompileBundle {
   text: string
 }
 
-type CompileSource = Pick<QuillProject, "treeStructure" | "documents" | "settings">
+type CompileSource = Pick<AscriviaProject, "treeStructure" | "documents" | "settings">
 
 const buildSegments = (project: CompileSource, preset: CompilePreset): CompileSegment[] => {
   const collected: Array<{
@@ -340,7 +340,7 @@ const renderSegmentHeadingHtml = (segment: CompileSegment): string => {
   return `<h${segment.level}${align}>${escapeHtml(segment.displayTitle)}</h${segment.level}>`
 }
 
-const renderHtml = (project: QuillProject, preset: CompilePreset, segments: CompileSegment[]): string => {
+const renderHtml = (project: AscriviaProject, preset: CompilePreset, segments: CompileSegment[]): string => {
   const bodyParts: string[] = [`<h1>${escapeHtml(project.metadata.name)}</h1>`]
 
   segments.forEach((segment) => {
@@ -373,7 +373,7 @@ ${bodyParts.join("\n")}
 </html>`
 }
 
-const renderMarkdown = (project: QuillProject, preset: CompilePreset, segments: CompileSegment[]): string => {
+const renderMarkdown = (project: AscriviaProject, preset: CompilePreset, segments: CompileSegment[]): string => {
   const parts: string[] = [`# ${project.metadata.name}`]
 
   segments.forEach((segment) => {
@@ -403,7 +403,7 @@ const renderMarkdown = (project: QuillProject, preset: CompilePreset, segments: 
   return parts.join("\n\n").replace(/\n{4,}/g, "\n\n")
 }
 
-const renderText = (project: QuillProject, preset: CompilePreset, segments: CompileSegment[]): string => {
+const renderText = (project: AscriviaProject, preset: CompilePreset, segments: CompileSegment[]): string => {
   const parts: string[] = [project.metadata.name.toUpperCase()]
 
   segments.forEach((segment) => {
@@ -432,7 +432,7 @@ const renderText = (project: QuillProject, preset: CompilePreset, segments: Comp
   return parts.join("\n\n").replace(/\n{4,}/g, "\n\n")
 }
 
-export const getCompilePreset = (project: Pick<QuillProject, "settings">, presetId?: string | null): CompilePreset => {
+export const getCompilePreset = (project: Pick<AscriviaProject, "settings">, presetId?: string | null): CompilePreset => {
   const fromProject = project.settings.compilePresets || []
   if (presetId) {
     const matched = fromProject.find((preset) => preset.id === presetId)
@@ -470,7 +470,7 @@ export const buildCompileSegments = (
 }
 
 // Page numbers come from the PDF layout, so they follow a PDF preset whenever the project has one.
-export const resolvePdfPresetId = (settings: QuillProject["settings"], selectedId?: string | null): string | null => {
+export const resolvePdfPresetId = (settings: AscriviaProject["settings"], selectedId?: string | null): string | null => {
   const presets = settings.compilePresets || []
   const selected = presets.find((preset) => preset.id === selectedId)
   if (selected?.outputFormat === "pdf") return selected.id
@@ -480,7 +480,7 @@ export const resolvePdfPresetId = (settings: QuillProject["settings"], selectedI
 }
 
 export const buildCompileBundle = (
-  project: QuillProject,
+  project: AscriviaProject,
   presetId?: string | null,
   outputOverride?: CompileOutputFormat | null,
 ): CompileBundle => {

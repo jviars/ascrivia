@@ -38,7 +38,7 @@ import { AscriviaWordmark } from "@/components/ascrivia-logo"
 import { Input } from "@/components/ui/input"
 import {
   type NextTimeNote,
-  type QuillProject,
+  type AscriviaProject,
   type DocumentData,
   type DocumentComment,
   type DocumentSnapshot,
@@ -114,7 +114,7 @@ import {
 } from "@/lib/writing-record"
 import { saveStatusLabel, type SaveStatus } from "@/lib/save-status"
 
-import { downloadProjectBackup, loadProjectZip } from "@/lib/project-io"
+import { describeParts, downloadProjectFile, importProjectFile, PROJECT_FILE_EXTENSION } from "@/lib/project-io"
 import { saveAs } from "file-saver"
 import {
   extractCurrentProject,
@@ -401,7 +401,7 @@ export function WritingApp({ projectId, sprintEventId = null }: WritingAppProps)
   const [linkPromptValue, setLinkPromptValue] = useState("https://")
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [settingsPane, setSettingsPane] = useState<SettingsPaneId>("appearance")
-  const [currentProject, setCurrentProject] = useState<QuillProject | null>(null)
+  const [currentProject, setCurrentProject] = useState<AscriviaProject | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [shareDialogOpen, setShareDialogOpen] = useState(false)
   const [publishDialogOpen, setPublishDialogOpen] = useState(false)
@@ -409,6 +409,9 @@ export function WritingApp({ projectId, sprintEventId = null }: WritingAppProps)
   // The moment a draft is marked complete (components/the-end.tsx).
   const [theEnd, setTheEnd] = useState(false)
   const [coverMediaId, setCoverMediaId] = useState<string | null>(null)
+  // What the account keeps beside the writing, for a .ascrivia file: when the draft was marked
+  // complete, and the words the project held when it came into the account.
+  const recordExtrasRef = useRef<{ draftCompleteAt: string | null; importedWords: number }>({ draftCompleteAt: null, importedWords: 0 })
   const [coverDialogOpen, setCoverDialogOpen] = useState(false)
   const [documents, setDocuments] = useState<Record<string, DocumentData>>({})
   // The pages as they are now, for timers and saves that outlive a render.
@@ -516,7 +519,7 @@ export function WritingApp({ projectId, sprintEventId = null }: WritingAppProps)
   const [sessionStartedAt, setSessionStartedAt] = useState<string>(new Date().toISOString())
   const [sessionStartWordCount, setSessionStartWordCount] = useState(0)
   const [quickReferenceNodeId, setQuickReferenceNodeId] = useState<string | null>(null)
-  const [readerProject, setReaderProject] = useState<QuillProject | null>(null)
+  const [readerProject, setReaderProject] = useState<AscriviaProject | null>(null)
   const [splitLayout, setSplitLayout] = useState<EditorSplitLayout | null>(null)
   const [splitDocumentId, setSplitDocumentId] = useState<string | null>(null)
   const [copyholderDocumentId, setCopyholderDocumentId] = useState<string | null>(null)
@@ -534,7 +537,7 @@ export function WritingApp({ projectId, sprintEventId = null }: WritingAppProps)
   const saveInProgressRef = useRef(false)
   const pendingAutoSaveRef = useRef(false)
   const pendingManualSaveRef = useRef(false)
-  const applyProjectToStateRef = useRef<(project: QuillProject, preferredNodeId?: string | null) => void>(() => {})
+  const applyProjectToStateRef = useRef<(project: AscriviaProject, preferredNodeId?: string | null) => void>(() => {})
   // The account's revision of this project; a save based on an older one is refused.
   const projectRevisionRef = useRef(0)
   const handleSaveProjectRef = useRef<(isAutoSave?: boolean) => Promise<{ ok: boolean; error?: string }>>(async () => ({ ok: false }))
@@ -854,7 +857,7 @@ export function WritingApp({ projectId, sprintEventId = null }: WritingAppProps)
     }
   }
 
-  const applyProjectToState = (project: QuillProject, preferredNodeId?: string | null) => {
+  const applyProjectToState = (project: AscriviaProject, preferredNodeId?: string | null) => {
     const normalizedProject = normalizeProject(project)
     const safeName = normalizeProjectName(normalizedProject.metadata?.name)
     // Open the page the writer was last working on, so "Keep writing" lands mid-sentence.
@@ -942,7 +945,7 @@ export function WritingApp({ projectId, sprintEventId = null }: WritingAppProps)
     fileInputRef.current?.click()
   }
 
-  // Importing a .quill file adds it to the account as a new project and opens it.
+  // Importing a backup adds it to the account as a new project and opens it.
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
     if (fileInputRef.current) {
@@ -951,9 +954,13 @@ export function WritingApp({ projectId, sprintEventId = null }: WritingAppProps)
     if (!file) return
 
     try {
-      const { project, snapshots } = await loadProjectZip(file)
-      const record = await getProjectStore().importProject(project, { snapshots })
-      showNotice(`Imported “${record.project.metadata.name}” into your projects.`)
+      const { record, missing } = await importProjectFile({ projects: getProjectStore(), community: getCommunity() }, file)
+      const name = record.project.metadata.name
+      showNotice(
+        missing.length === 0
+          ? `Imported “${name}” into your projects.`
+          : `Imported “${name}” into your projects, without ${describeParts(missing)}, which couldn't be added just now.`,
+      )
       goToProject(record.id)
     } catch (error) {
       console.error("Failed to import project:", error)
@@ -980,6 +987,7 @@ export function WritingApp({ projectId, sprintEventId = null }: WritingAppProps)
         snapshotHeadsRef.current = { ...(record.snapshotHeads ?? {}) }
         setDraftComplete(Boolean(record.draftCompleteAt))
         setCoverMediaId(record.coverMediaId ?? null)
+        recordExtrasRef.current = { draftCompleteAt: record.draftCompleteAt ?? null, importedWords: record.importedWords ?? 0 }
         setOwnsProject((record.role ?? "owner") === "owner")
 
         // Written together: the project opens from its room, where everyone's latest writing is.
@@ -1215,10 +1223,10 @@ export function WritingApp({ projectId, sprintEventId = null }: WritingAppProps)
   // Sends the pages that changed since the account's copy, and checks the account wrote exactly what
   // was sent. Every page goes instead when the account is missing one or wrote something else, and,
   // writing together, on top of a save another writer made first. Answers with what the account holds.
-  const saveToAccount = async (project: QuillProject, state: ProjectState): Promise<{ receipt: SaveReceipt; state: ProjectState }> => {
+  const saveToAccount = async (project: AscriviaProject, state: ProjectState): Promise<{ receipt: SaveReceipt; state: ProjectState }> => {
     const store = getProjectStore()
     const allIds = Object.keys(project.documents)
-    const send = async (sending: QuillProject, sendingState: ProjectState, documentIds: string[], baseRevision: number) => {
+    const send = async (sending: AscriviaProject, sendingState: ProjectState, documentIds: string[], baseRevision: number) => {
       const documents = Object.fromEntries(documentIds.map((id) => [id, sending.documents[id]]))
       // Writing together, the server tells the room this revision is saved (a browser's word isn't taken).
       const receipt = await store.saveChanges(projectId, { project: { ...sending, documents }, documentIds: allIds }, { baseRevision, fromRoom: Boolean(roomSession) })
@@ -1358,7 +1366,8 @@ export function WritingApp({ projectId, sprintEventId = null }: WritingAppProps)
   }
   handleSaveProjectRef.current = handleSaveProject
 
-  // A .quill backup the writer keeps. It doesn't change what's saved in the account.
+  // A .ascrivia file of the whole project, to keep or to bring into any circle. It doesn't change
+  // what's saved in the account.
   const handleDownloadBackup = async () => {
     try {
       const project = extractCurrentProject(
@@ -1372,17 +1381,15 @@ export function WritingApp({ projectId, sprintEventId = null }: WritingAppProps)
         entities,
         collections,
       )
-      // The backup keeps every page's snapshots, from the account and any not sent yet.
-      let snapshots: PageSnapshot[] = []
-      let withHistory = true
-      try {
-        snapshots = await getProjectStore().exportSnapshots(projectId)
-      } catch (error) {
-        console.error("Couldn't read the snapshots for a backup:", error)
-        withHistory = false
-      }
-      await downloadProjectBackup(project, [...snapshots, ...pendingSnapshotsRef.current])
-      showNotice(withHistory ? "Downloaded a .quill backup." : "Downloaded a .quill backup without its snapshots, which couldn't be read just now.")
+      // Every page's snapshots come along, from the account and any not sent yet.
+      const missing = await downloadProjectFile(
+        { projects: getProjectStore(), community: getCommunity() },
+        projectId,
+        project,
+        { ...recordExtrasRef.current, coverMediaId },
+        pendingSnapshotsRef.current,
+      )
+      showNotice(missing.length === 0 ? "Downloaded a backup (.ascrivia)." : `Downloaded a backup (.ascrivia) without ${describeParts(missing)}, which couldn't be read just now.`)
     } catch (error) {
       console.error("Failed to download a backup:", error)
       notifyError(`Could not download a backup. ${error instanceof Error ? error.message : "Unknown error"}`)
@@ -1394,6 +1401,8 @@ export function WritingApp({ projectId, sprintEventId = null }: WritingAppProps)
     try {
       await getCommunity().setDraftComplete(projectId, next)
       setDraftComplete(next)
+      const extras = recordExtrasRef.current
+      extras.draftCompleteAt = next ? (extras.draftCompleteAt ?? new Date().toISOString()) : null
       // The keepsake comes once the moment closes, so Lucy doesn't walk in under it.
       if (next) setTheEnd(true)
     } catch (error) {
@@ -3176,7 +3185,7 @@ export function WritingApp({ projectId, sprintEventId = null }: WritingAppProps)
     { id: "split", label: "Split side by side", group: "Do something", icon: Columns2, run: () => openSplitEditor("side-by-side") },
     { id: "copyholder", label: "Copyholder", hint: "Pin a page beside this one", group: "Do something", icon: Pin, run: () => toggleCopyholder() },
     { id: "character", label: "Add a character", group: "Do something", icon: UserPlus, keywords: ["story bible", "person"], run: () => { setInspectorTab("bible"); setInspectorOpen(true); handleCreateEntity("character") } },
-    { id: "backup", label: "Download a backup", hint: "A .quill file you can keep", group: "Do something", icon: Download, run: () => void handleDownloadBackup() },
+    { id: "backup", label: "Download a backup", hint: "The whole project in a .ascrivia file, for any circle", group: "Do something", icon: Download, run: () => void handleDownloadBackup() },
     { id: "import-docx", label: "Import a Word document", group: "Do something", icon: FileUp, run: () => void handleImportDocx() },
     ...(coWriting
       ? []
@@ -3376,11 +3385,11 @@ export function WritingApp({ projectId, sprintEventId = null }: WritingAppProps)
                   </DropdownMenuItem>
                   <DropdownMenuItem onClick={() => void handleDownloadBackup()}>
                     <Download className="mr-2 h-4 w-4" />
-                    <span>Download a backup (.quill)</span>
+                    <span>Download a backup (.ascrivia)</span>
                   </DropdownMenuItem>
                   <DropdownMenuItem onClick={handleImportProjectFile}>
                     <FolderOpen className="mr-2 h-4 w-4" />
-                    <span>Import a .quill file</span>
+                    <span>Import a backup (.ascrivia)</span>
                   </DropdownMenuItem>
                   <DropdownMenuItem onClick={() => void handleImportDocx()}>
                     <FileUp className="mr-2 h-4 w-4" />
@@ -3769,8 +3778,8 @@ export function WritingApp({ projectId, sprintEventId = null }: WritingAppProps)
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-      {/* Hidden file input for importing .quill backups into the account */}
-      <input type="file" ref={fileInputRef} className="hidden" accept=".quill" onChange={handleFileChange} />
+      {/* Hidden file input for importing .ascrivia backups into the account */}
+      <input type="file" ref={fileInputRef} className="hidden" accept={PROJECT_FILE_EXTENSION} onChange={handleFileChange} />
       <input
         type="file"
         ref={researchInputRef}

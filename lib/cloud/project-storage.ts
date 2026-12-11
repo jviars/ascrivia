@@ -20,7 +20,7 @@ import {
   type DocumentData,
   type DocumentSnapshot,
   type PageSnapshot,
-  type QuillProject,
+  type AscriviaProject,
   type ResearchItemType,
   type SnapshotSummary,
 } from "../project-types"
@@ -30,7 +30,7 @@ export const PROJECT_LAYOUT = 2
 
 export interface ProjectRecord extends CloudRecord {
   ownerId: string
-  project: QuillProject
+  project: AscriviaProject
   // Goes up by one on every save. A save based on an older revision is refused instead of overwriting.
   revision: number
   createdAt: string
@@ -86,7 +86,7 @@ export interface DocumentSummary {
   hash: string
 }
 
-export type ProjectShell = Omit<QuillProject, "documents"> & { documents: Record<string, DocumentSummary> }
+export type ProjectShell = Omit<AscriviaProject, "documents"> & { documents: Record<string, DocumentSummary> }
 
 export type StoredProject = Omit<ProjectRecord, "project"> & { project: ProjectShell; layout: typeof PROJECT_LAYOUT }
 
@@ -204,7 +204,7 @@ export async function loadProject(db: CloudDb, projectId: string): Promise<Proje
 
 // The project's record and page writes for a whole project (a new one, or one being rewritten from
 // layout 1). Snapshots it carries inside its pages come out with the rest.
-const splitWholeProject = (projectId: string, project: QuillProject) => {
+const splitWholeProject = (projectId: string, project: AscriviaProject) => {
   const documents: Record<string, DocumentSummary> = {}
   const writes: CloudWrite[] = []
   for (const [documentId, raw] of Object.entries(project.documents ?? {})) {
@@ -221,7 +221,7 @@ const splitWholeProject = (projectId: string, project: QuillProject) => {
 }
 
 // How many snapshots each page keeps, from the project's settings.
-const snapshotLimit = (project: Pick<QuillProject, "settings">): number => {
+const snapshotLimit = (project: Pick<AscriviaProject, "settings">): number => {
   const limit = Math.round(Number(project.settings?.snapshotSettings?.maxSnapshotsPerDocument))
   return Number.isFinite(limit) ? Math.min(500, Math.max(10, limit)) : 50
 }
@@ -321,7 +321,7 @@ const snapshotsOf = async (db: CloudDb, projectId: string, documentIds: string[]
 export async function storeNewProject(
   db: CloudDb,
   base: Omit<ProjectRecord, "project" | "layout" | "snapshotHeads">,
-  project: QuillProject,
+  project: AscriviaProject,
   snapshots: PageSnapshot[] = [],
 ): Promise<StoredProject | null> {
   const { shell, writes, embedded } = splitWholeProject(base.id, project)
@@ -361,7 +361,7 @@ export async function loadStoredProject(db: CloudDb, projectId: string): Promise
 
 export interface ProjectChangesInput {
   // The project with just the pages that changed, or with all of them.
-  project: QuillProject
+  project: AscriviaProject
   // Every page the project has now.
   documentIds: string[]
 }
@@ -462,7 +462,7 @@ export async function getSnapshot(db: CloudDb, projectId: string, documentId: st
   return entry && entry.projectId === projectId && entry.documentId === documentId ? toSnapshot(entry) : null
 }
 
-// Every snapshot of every page, for a .quill backup.
+// Every snapshot of every page, for a backup.
 export async function exportSnapshots(db: CloudDb, projectId: string): Promise<PageSnapshot[]> {
   const entries = await queryAll<StoredSnapshot>(db, "snapshots", { projectId })
   return entries.sort(byAge).map((entry) => ({ documentId: entry.documentId, snapshot: toSnapshot(entry) }))

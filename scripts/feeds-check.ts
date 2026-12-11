@@ -159,7 +159,7 @@ async function main() {
     assert.equal(icsEscape("Chapter 3, final; draft\\two"), "Chapter 3\\, final\\; draft\\\\two")
     assert.equal(icsEscape("one\ntwo\r\nthree\rfour"), "one\\ntwo\\nthree\\nfour")
     assert.equal(icsEscape("a\u0000b\u0007c\u007fd\te"), "abcd\te", "control characters go, a tab stays")
-    assert.equal(icsEscape("Ink & Quill, “Agency”"), "Ink & Quill\\, “Agency”")
+    assert.equal(icsEscape("Lamp & Ledger, “Agency”"), "Lamp & Ledger\\, “Agency”")
   })
 
   await test("lines fold at 75 bytes, never inside a character, and unfold to the same text", () => {
@@ -481,7 +481,7 @@ async function main() {
       title: `Book ${id}`,
       kind: "agent",
       recipient: "Ines",
-      outlet: "Ink & Quill, Agency",
+      outlet: "Lamp & Ledger, Agency",
       link: null,
       materials: [],
       sentOn: "2026-10-01",
@@ -589,7 +589,7 @@ async function main() {
     assert.equal(valueOf(byUid["sprint-evt_cancelled@ascrivia"], "DTSTAMP"), "20261029T100000Z")
     assert.ok(byUid["challenge-chl_nov@ascrivia"].includes("DTEND;VALUE=DATE:20261201"))
     const followUp = byUid["follow-up-sub_wait@ascrivia"]
-    assert.equal(valueOf(followUp, "SUMMARY"), "Follow up: Book sub_wait (Ink & Quill\\, Agency)")
+    assert.equal(valueOf(followUp, "SUMMARY"), "Follow up: Book sub_wait (Lamp & Ledger\\, Agency)")
     assert.ok(followUp.includes("DTSTART;VALUE=DATE:20261110"))
     assert.match(served.body, /X-WR-CALNAME:Tuesday Writers\r\n/)
     // Names and times, not the words the circle wrote around them.

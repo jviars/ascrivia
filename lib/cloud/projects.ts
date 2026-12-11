@@ -4,7 +4,7 @@
 // with as co-writers may open and save it too (lib/collab/access.ts); only its owner may rename,
 // trash, restore or give it a cover. How a project is kept, in pieces, is lib/cloud/project-storage.ts.
 
-import { createSeriesService, removeFromSeries, type SeriesApi } from "./series"
+import { createSeriesService, removeFromSeries, restoreSeries, type SeriesApi, type SeriesPlace } from "./series"
 import { writeAccess, type WriteAccess } from "../collab/access"
 import { unexplainedWords } from "../community/stats"
 import { mediaOwnerOf } from "../community/media"
@@ -15,7 +15,7 @@ import {
   type DocumentSnapshot,
   type PageSnapshot,
   type ProjectSettings,
-  type QuillProject,
+  type AscriviaProject,
   type SnapshotSummary,
 } from "../project-types"
 import { createId, QUERY_LIMIT, type CloudDb } from "./local-db"
@@ -42,7 +42,7 @@ export { ProjectStoreError, type ProjectRecord, type ProjectStoreErrorCode, type
 // id of every page it has now. A page saved before and missing from documentIds is deleted, with its
 // snapshots.
 export interface ProjectChanges {
-  project: QuillProject
+  project: AscriviaProject
   documentIds: string[]
 }
 
@@ -54,18 +54,29 @@ export interface SaveReceipt {
   fingerprint: string
 }
 
+// How a project comes in. keepIdentity keeps the project's own createdAt, for moving browser drafts
+// into an account. Snapshots come along, from `snapshots` or from inside the project's pages. The rest
+// is what a .ascrivia file (lib/project-io.ts) keeps beside the writing, so the project comes back as
+// it was, in this circle or another: when its draft was marked complete, the words it held when it
+// first came into an account, and the series it was in with that series' story bible.
+export interface ImportOptions {
+  keepIdentity?: boolean
+  snapshots?: PageSnapshot[]
+  draftCompleteAt?: string | null
+  importedWords?: number
+  series?: SeriesPlace | null
+}
+
 // Series and their shared story bible (lib/cloud/series.ts) are kept with the projects.
 export interface ProjectStore extends SeriesApi {
   list(options?: { trashed?: boolean }): Promise<ProjectSummary[]>
   // The whole project, pages and all, and the newest snapshot of each page by its hash.
   get(projectId: string): Promise<ProjectRecord>
   create(name?: string): Promise<ProjectRecord>
-  // keepIdentity keeps the project's own createdAt, for moving browser drafts into an account.
-  // Snapshots come along, from `snapshots` or from inside the project's pages (older .quill files).
-  importProject(project: QuillProject, options?: { keepIdentity?: boolean; snapshots?: PageSnapshot[] }): Promise<ProjectRecord>
+  importProject(project: AscriviaProject, options?: ImportOptions): Promise<ProjectRecord>
   // Saves the whole project. Answers with the project it was sent. Kept for callers that send every
   // page; the editor uses saveChanges.
-  save(projectId: string, project: QuillProject, options: { baseRevision: number }): Promise<ProjectRecord>
+  save(projectId: string, project: AscriviaProject, options: { baseRevision: number }): Promise<ProjectRecord>
   // fromRoom: what the writing room holds, so the room hears it's saved (app/api/cloud).
   saveChanges(projectId: string, changes: ProjectChanges, options: { baseRevision: number; fromRoom?: boolean }): Promise<SaveReceipt>
   rename(projectId: string, name: string): Promise<ProjectSummary>
@@ -81,23 +92,23 @@ export interface ProjectStore extends SeriesApi {
   // Keeps snapshots of pages the project has. Answers with the ids it holds now (including ones that
   // only repeated a page's newest snapshot); the rest are of pages the account doesn't have yet.
   addSnapshots(projectId: string, snapshots: PageSnapshot[]): Promise<string[]>
-  // Every snapshot of every page, for a .quill backup.
+  // Every snapshot of every page, for a .ascrivia file.
   exportSnapshots(projectId: string): Promise<PageSnapshot[]>
 }
 
 // Pages in the binder's Trash don't count (lib/binder-trash.ts).
-export const countProjectWords = (project: Pick<QuillProject, "documents"> & { settings?: Pick<ProjectSettings, "binderTrash"> }): number => {
+export const countProjectWords = (project: Pick<AscriviaProject, "documents"> & { settings?: Pick<ProjectSettings, "binderTrash"> }): number => {
   const trashed = trashedDocumentIds(project.settings)
   return Object.entries(project.documents || {}).reduce((total, [id, document]) => total + (trashed.has(id) ? 0 : document?.wordCount || 0), 0)
 }
 
 export const summarizeProject = (record: Pick<ProjectRecord, "id" | "ownerId" | "revision" | "createdAt" | "updatedAt" | "deletedAt" | "draftCompleteAt" | "coverMediaId"> & {
-  project: Pick<QuillProject, "metadata" | "documents"> | StoredProject["project"]
+  project: Pick<AscriviaProject, "metadata" | "documents"> | StoredProject["project"]
 }): ProjectSummary => ({
   id: record.id,
   ownerId: record.ownerId,
   name: record.project.metadata.name,
-  wordCount: countProjectWords(record.project as Pick<QuillProject, "documents" | "settings">),
+  wordCount: countProjectWords(record.project as Pick<AscriviaProject, "documents" | "settings">),
   revision: record.revision,
   createdAt: record.createdAt,
   updatedAt: record.updatedAt,
@@ -118,8 +129,8 @@ const MAX_PROJECTS = 300
 
 // The parts every screen reads. A save missing them would leave the project unopenable, and its
 // owner's project list unable to load, so it's refused instead.
-const assertProjectShape = (value: unknown): QuillProject => {
-  const project = value as Partial<QuillProject> | null
+const assertProjectShape = (value: unknown): AscriviaProject => {
+  const project = value as Partial<AscriviaProject> | null
   const ok =
     Boolean(project) &&
     typeof project === "object" &&
@@ -133,11 +144,20 @@ const assertProjectShape = (value: unknown): QuillProject => {
     typeof project?.settings === "object" &&
     !Array.isArray(project?.settings)
   if (!ok) throw new ProjectStoreError("invalid", "That project is missing parts it needs, so it wasn't saved.")
-  return value as QuillProject
+  return value as AscriviaProject
 }
 
 const conflict = () =>
   new ProjectStoreError("conflict", "This project was changed somewhere else. Reload it to see the newer version; your changes are kept on this device.")
+
+// Words an imported project says it held when it first came in are taken as they are, up to this.
+const MAX_IMPORTED_WORDS = 10_000_000
+
+// A moment from an imported file, when it's a real one that has already passed.
+const pastMoment = (value: unknown): string | null => {
+  const time = typeof value === "string" ? Date.parse(value) : Number.NaN
+  return Number.isFinite(time) && time <= Date.now() ? new Date(time).toISOString() : null
+}
 
 const asSnapshots = (value: unknown): PageSnapshot[] => {
   if (value === undefined || value === null) return []
@@ -196,7 +216,11 @@ export function createLocalProjectStore(db: CloudDb, getActorId: () => string | 
     return summarizeProject({ ...record, ...patch })
   }
 
-  const insert = async (ownerId: string, project: QuillProject, options: { importedWords?: number; snapshots?: PageSnapshot[] } = {}): Promise<ProjectRecord> => {
+  const insert = async (
+    ownerId: string,
+    project: AscriviaProject,
+    options: { importedWords?: number; draftCompleteAt?: string | null; snapshots?: PageSnapshot[] } = {},
+  ): Promise<ProjectRecord> => {
     const dayAgo = new Date(Date.now() - 86_400_000).toISOString()
     const [today, held] = await Promise.all([db.count("projects", { ownerId, createdAt: { gte: dayAgo } }), db.count("projects", { ownerId })])
     if (today >= NEW_PROJECTS_PER_DAY) throw new ProjectStoreError("invalid", "That's a lot of new projects for one day. Try again tomorrow.")
@@ -211,7 +235,7 @@ export function createLocalProjectStore(db: CloudDb, getActorId: () => string | 
       createdAt: now,
       updatedAt: now,
       deletedAt: null,
-      draftCompleteAt: null,
+      draftCompleteAt: options.draftCompleteAt ?? null,
       importedWords: options.importedWords ?? 0,
     }
     const stored = await storeNewProject(db, base, project, options.snapshots ?? [])
@@ -268,7 +292,7 @@ export function createLocalProjectStore(db: CloudDb, getActorId: () => string | 
     async importProject(project, options) {
       const actorId = requireActor()
       assertProjectShape(project)
-      const imported: QuillProject = { ...project, metadata: { ...project.metadata, name: projectName(project.metadata.name) } }
+      const imported: AscriviaProject = { ...project, metadata: { ...project.metadata, name: projectName(project.metadata.name) } }
       if (!options?.keepIdentity) {
         // A second import of the same file becomes its own project rather than sharing an identity.
         const owned = await ownedListings(actorId)
@@ -280,7 +304,15 @@ export function createLocalProjectStore(db: CloudDb, getActorId: () => string | 
         }
       }
       const snapshots = asSnapshots(options?.snapshots)
-      return insert(actorId, imported, { importedWords: unexplainedWords(imported), snapshots })
+      const words = options?.importedWords
+      const record = await insert(actorId, imported, {
+        importedWords:
+          typeof words === "number" && Number.isFinite(words) && words >= 0 ? Math.min(Math.round(words), MAX_IMPORTED_WORDS) : unexplainedWords(imported),
+        draftCompleteAt: pastMoment(options?.draftCompleteAt),
+        snapshots,
+      })
+      if (options?.series) await restoreSeries(db, actorId, record.id, options.series)
+      return record
     },
 
     async save(projectId, project, options) {

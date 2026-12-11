@@ -1,7 +1,7 @@
 // Starting shapes for a new project. Each lays out a binder that fits the kind of writing, so the desk
 // is ready on the first visit; writers can move or rename anything afterwards.
 
-import { createEmptyProject, type DocumentData, type QuillProject, type SectionType, type TreeNode } from "./project-types"
+import { createEmptyProject, type DocumentData, type AscriviaProject, type SectionType, type TreeNode } from "./project-types"
 
 export type StarterKind = "novel" | "stories" | "essays" | "screenplay" | "poems" | "blank"
 
@@ -64,7 +64,7 @@ const firstDocument = (nodes: TreeNode[]): TreeNode | null => {
 
 // A project laid out for the kind of writing. Documents copy the defaults a new project gets, so
 // status, metadata and targets all behave as usual.
-export function buildStarterProject(kind: StarterKind, name: string): QuillProject {
+export function buildStarterProject(kind: StarterKind, name: string): AscriviaProject {
   const base = createEmptyProject(name)
   const template = Object.values(base.documents)[0] as DocumentData | undefined
   const root = base.treeStructure[0]

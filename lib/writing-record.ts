@@ -3,7 +3,7 @@
 // in the project (targetsSettings.writingRecord), and never anything of the text itself. A writer
 // can show a summary on a published book; it's evidence of the work behind it, not proof.
 
-import type { QuillProject, WritingDay } from "./project-types"
+import type { AscriviaProject, WritingDay } from "./project-types"
 
 // A pause longer than this starts a new sitting.
 export const SESSION_GAP_MS = 30 * 60 * 1000
@@ -87,7 +87,7 @@ export interface WritingRecordSummary {
 
 const positive = (value: unknown) => (typeof value === "number" && Number.isFinite(value) && value > 0 ? value : 0)
 
-export function summarizeWritingRecord(project: Pick<QuillProject, "settings">, importedWords = 0): WritingRecordSummary {
+export function summarizeWritingRecord(project: Pick<AscriviaProject, "settings">, importedWords = 0): WritingRecordSummary {
   const targets = project.settings?.targetsSettings
   const history = targets?.dailyWordHistory ?? {}
   const record = targets?.writingRecord ?? {}

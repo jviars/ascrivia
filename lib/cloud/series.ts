@@ -42,6 +42,16 @@ export interface SeriesInput {
   projectIds: string[]
 }
 
+// The series a book is in, as a .ascrivia file keeps it (lib/project-io.ts): enough to put the book
+// back in its series when it's imported, here or in another circle, with the series' story bible.
+export interface SeriesPlace {
+  id: string
+  name: string
+  // The book's place among the series' books, from 0.
+  position: number
+  entities: Record<string, StoryEntity>
+}
+
 export interface SeriesApi {
   // The signed-in writer's own series.
   listSeries(): Promise<SeriesView[]>
@@ -188,6 +198,46 @@ export function createSeriesService(db: CloudDb, requireActor: () => string, fai
       })
     },
   }
+}
+
+// A book imported from a .ascrivia file goes back into its series, at its old place: the same series
+// when the writer still has it, else one of theirs with the same name (a series' books brought into a
+// new circle one by one gather in the series the first of them made), else a new one. The series'
+// story bible comes with it: a new series takes the file's, and one it joins gains the sheets it
+// didn't have.
+export async function restoreSeries(db: CloudDb, ownerId: string, projectId: string, place: unknown): Promise<void> {
+  if (!place || typeof place !== "object") return
+  const saved = place as Partial<SeriesPlace>
+  const name = typeof saved.name === "string" ? saved.name.replace(/\s+/g, " ").trim().slice(0, NAME_MAX) : ""
+  if (!name) return
+  const position = typeof saved.position === "number" && Number.isFinite(saved.position) ? Math.max(0, Math.floor(saved.position)) : Number.MAX_SAFE_INTEGER
+  const entities = Object.fromEntries(Object.entries(normalizeEntities(saved.entities)).slice(0, MAX_ENTITIES))
+
+  const find = async (): Promise<Series | null> => {
+    const byId = typeof saved.id === "string" && saved.id ? await db.get<Series>("series", saved.id) : null
+    if (byId?.ownerId === ownerId) return byId
+    const owned = await db.query<Series>("series", { where: { ownerId }, limit: MAX_SERIES })
+    return owned.find((series) => series.name.toLowerCase() === name.toLowerCase()) ?? null
+  }
+
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    const existing = await find()
+    if (!existing) break
+    if (existing.projectIds.includes(projectId) || existing.projectIds.length >= MAX_BOOKS) return
+    const at = Math.min(position, existing.projectIds.length)
+    const projectIds = [...existing.projectIds.slice(0, at), projectId, ...existing.projectIds.slice(at)]
+    const merged = { ...existing.entities }
+    for (const [id, entity] of Object.entries(entities)) {
+      if (!merged[id] && Object.keys(merged).length < MAX_ENTITIES) merged[id] = entity
+    }
+    const patch = { projectIds, entities: merged, revision: existing.revision + 1, updatedAt: now() }
+    if (await db.commit({ collection: "series", id: existing.id, patch, ifRevision: existing.revision })) return
+  }
+  if (await find()) return
+
+  if ((await db.count("series", { ownerId })) >= MAX_SERIES) return
+  const at = now()
+  await db.put("series", { id: createId("ser"), ownerId, name, projectIds: [projectId], entities, revision: 1, createdAt: at, updatedAt: at } satisfies Series)
 }
 
 // A project gone for good leaves its series.

@@ -14,7 +14,7 @@ import type { CloudDb } from "../cloud/local-db"
 import { createLocalProjectStore } from "../cloud/projects"
 import { ProjectStoreError } from "../cloud/project-storage"
 import type { User } from "../community/types"
-import type { CompileOutputFormat, QuillProject } from "../project-types"
+import type { CompileOutputFormat, AscriviaProject } from "../project-types"
 
 export type BookExportFormat = "pdf" | "epub"
 
@@ -42,7 +42,7 @@ export interface BookExportFile {
 // The compile preset the website would pick for this format (components/writing-app.tsx
 // chooseCompileFormat): the book's default if it makes this format, otherwise the first that does and
 // leaves out notes and research, otherwise the default made in this format.
-const presetFor = (project: QuillProject, format: CompileOutputFormat): string | null => {
+const presetFor = (project: AscriviaProject, format: CompileOutputFormat): string | null => {
   const presets = project.settings.compilePresets
   const fits = (preset: (typeof presets)[number]) => preset.outputFormat === format && !preset.includeNotes && !preset.includeResearch
   const chosen = presets.find((preset) => preset.id === project.settings.defaultCompilePresetId && fits(preset)) ?? presets.find(fits)
@@ -59,7 +59,7 @@ export async function exportBook(db: CloudDb, userId: string, input: unknown): P
   const trimId: PdfTrimId = PDF_TRIMS.some((trim) => trim.id === source.trim) ? (source.trim as PdfTrimId) : "letter"
 
   // Whoever can open the book (its owner, co-writers and editors) can make it into a file.
-  let project: QuillProject
+  let project: AscriviaProject
   try {
     project = (await createLocalProjectStore(db, () => userId).get(projectId)).project
   } catch (error) {

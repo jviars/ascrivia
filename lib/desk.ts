@@ -1,6 +1,6 @@
 // What the desk shows about a project: where the writer left off, in their own words.
 
-import type { QuillProject, TreeNode } from "./project-types"
+import type { AscriviaProject, TreeNode } from "./project-types"
 
 export interface LeftOff {
   documentId: string
@@ -54,7 +54,7 @@ export function closingLinesOf(text: string, length = CLOSING_LENGTH): string {
 }
 
 // The document written in most recently that has any text, with the words it ends on.
-export function whereYouLeftOff(project: QuillProject): LeftOff | null {
+export function whereYouLeftOff(project: AscriviaProject): LeftOff | null {
   const placed = manuscriptDocuments(project.treeStructure)
   let best: { id: string; modified: string } | null = null
   for (const [id, document] of Object.entries(project.documents)) {

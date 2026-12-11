@@ -147,9 +147,10 @@ no help if the project or the account is lost. The **Backups** app (Settings →
 elsewhere: every night it copies the whole
 circle, locked with a passphrase only you know, to a storage account you own (Backblaze B2, Cloudflare R2,
 Amazon S3, Wasabi or any S3-compatible service, usually a few cents a month), and keeps the newest 14.
-Every writer can also download any project as a `.quill` file (in the editor's settings, under **Your
-projects**, press **Download backup**) and import it again, so ask everyone to keep copies of what
-matters. [docs/deploying.md](docs/deploying.md#backups-and-restoring) has the steps for setting up
+Every writer can also download any project as a `.ascrivia` file (in the editor's settings, under **Your
+projects**, press **Download backup**): the whole project, with its history, story bible, series and
+cover, which imports again here or into any other Ascrivia circle as it was. Ask everyone to keep
+copies of what matters. [docs/deploying.md](docs/deploying.md#backups-and-restoring) has the steps for setting up
 Backups, opening a backup on your own computer and restoring it into a new circle, and says plainly what
 a copy does and doesn't hold.
 

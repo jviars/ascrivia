@@ -2,7 +2,7 @@
 // stored without sending the project back. Both sides run this same code over the same JSON, so a
 // project fingerprints the same in the browser and on the server.
 
-import type { DocumentData, QuillProject } from "./project-types"
+import type { DocumentData, AscriviaProject } from "./project-types"
 
 // Object keys in sorted order, so a value fingerprints the same however it was stored: Postgres
 // jsonb, where account projects live, doesn't keep the order keys were written in.
@@ -32,7 +32,7 @@ export const hashText = (text: string): string => {
 
 // Everything in a project but its pages, as saving writes it to the project's own record. The time
 // it was last saved is left out: it changes on every save without the project changing.
-export const shellJson = (project: Pick<QuillProject, "metadata" | "settings" | "treeStructure" | "entities" | "collections">): string => {
+export const shellJson = (project: Pick<AscriviaProject, "metadata" | "settings" | "treeStructure" | "entities" | "collections">): string => {
   const { lastModified: _lastModified, ...metadata } = project.metadata
   return canonicalJson({
     metadata,
@@ -62,7 +62,7 @@ export interface ProjectState {
   documents: Map<string, string>
 }
 
-export const projectState = (project: QuillProject): ProjectState => ({
+export const projectState = (project: AscriviaProject): ProjectState => ({
   shell: shellJson(project),
   documents: new Map(Object.entries(project.documents).map(([id, document]) => [id, documentJson(document)])),
 })
@@ -81,7 +81,7 @@ export const changedDocumentIds = (current: ProjectState, saved: ProjectState | 
   Array.from(current.documents.keys()).filter((id) => saved?.documents.get(id) !== current.documents.get(id))
 
 // A whole project as one string, for telling whether two copies hold the same thing.
-export const fingerprintProject = (project: QuillProject): string => {
+export const fingerprintProject = (project: AscriviaProject): string => {
   const state = projectState(project)
   return `${state.shell}\n${Array.from(state.documents.keys())
     .sort()

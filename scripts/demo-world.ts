@@ -9,7 +9,7 @@ import BOOKS from "./demo-world-books.json"
 import type { CloudDb } from "../lib/cloud/local-db"
 import { storeNewProject } from "../lib/cloud/project-storage"
 import type { ProjectRecord } from "../lib/cloud/projects"
-import { getDefaultProjectSettings, normalizeProject, type QuillProject, type TreeNode } from "../lib/project-types"
+import { getDefaultProjectSettings, normalizeProject, type AscriviaProject, type TreeNode } from "../lib/project-types"
 import { computeWordCountFromHtml } from "../lib/snapshot-utils"
 import { ensureForum } from "../lib/community/forum-setup"
 import { newKey, normalizeComment, normalizeThread, threadSearchText } from "../lib/community/groups"
@@ -213,7 +213,7 @@ const buildDemoProject = (
   clock: SeedClock,
   history: Record<string, number>,
   projectWordTarget = 80000,
-): QuillProject => {
+): AscriviaProject => {
   const settings = getDefaultProjectSettings("system", "16")
   settings.targetsSettings = { ...settings.targetsSettings, dailyWordHistory: history, projectWordTarget }
   const documents: Record<string, unknown> = {}
@@ -267,7 +267,7 @@ const historyFor = (clock: SeedClock, days: number, perDay: number): Record<stri
 
 /* ---------- seeding ------------------------------------------------------ */
 
-const demoProjectRecord = (id: string, ownerId: string, project: QuillProject, clock: SeedClock, draftComplete = false): ProjectRecord => ({
+const demoProjectRecord = (id: string, ownerId: string, project: AscriviaProject, clock: SeedClock, draftComplete = false): ProjectRecord => ({
   id,
   ownerId,
   project,
@@ -283,7 +283,7 @@ const publishedFrom = (
   id: string,
   ownerId: string,
   projectId: string,
-  project: QuillProject,
+  project: AscriviaProject,
   options: {
     blurb: string
     genres: string[]

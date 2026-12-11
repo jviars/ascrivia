@@ -56,9 +56,9 @@ import { readSigned, signValue, SIGNING_LABELS } from "../lib/signing"
 import { describeBrowser, feedbackPath, feedbackSections, formatFeedbackEmail } from "../lib/support/feedback-email"
 import { GITHUB_URL_MAX, githubIssueUrl } from "../lib/support/github-issue"
 import { cleanProblemRequest, mergeProblem, PROBLEM_WRITERS_KEPT, problemId, problemKey } from "../lib/support/problems"
-import { loadProjectZip } from "../lib/project-io"
+import { buildProjectFile, collectProjectFile, importProjectFile, loadProjectFile } from "../lib/project-io"
 import { fingerprintProject } from "../lib/project-fingerprint"
-import { createEmptyProject, normalizeProject, type QuillProject, type TreeNode } from "../lib/project-types"
+import { createEmptyProject, normalizeProject, type AscriviaProject, type TreeNode } from "../lib/project-types"
 import { READER_COVER_ID } from "../lib/reader-book"
 import JSZip from "jszip"
 import { openTestDatabase, testPrefix } from "./test-database"
@@ -115,9 +115,9 @@ const createWorld = async (seed = true) => {
   return { db, signUp, signUpOwner, demo, admins }
 }
 
-const projectWithChapters = (name: string, chapters: { title: string; html: string }[], extras: TreeNode[] = []): QuillProject => {
+const projectWithChapters = (name: string, chapters: { title: string; html: string }[], extras: TreeNode[] = []): AscriviaProject => {
   const project = createEmptyProject(name)
-  const documents: QuillProject["documents"] = {}
+  const documents: AscriviaProject["documents"] = {}
   const children: TreeNode[] = chapters.map((chapter, index) => {
     const docId = `doc-${index}`
     documents[docId] = { ...Object.values(project.documents)[0], content: chapter.html, wordCount: chapter.html.split(/\s+/).length }
@@ -200,19 +200,81 @@ async function main() {
     assert.equal((await writer.projects.list()).length, 1)
   })
 
-  await test(".quill backups round-trip, and a second import becomes its own project", async () => {
+  await test(".ascrivia files round-trip, a second import becomes its own project, and nothing else is taken", async () => {
     const world = await createWorld(false)
     const writer = await world.signUp("Ada", "ada")
     const record = await writer.projects.create("Round Trip")
-    const zip = new JSZip()
-    zip.file("project.json", JSON.stringify(record.project))
-    const bytes = await zip.generateAsync({ type: "uint8array" })
-    const loaded = await loadProjectZip(bytes)
+    const services = { projects: writer.projects, community: writer.community }
+    const { file } = await collectProjectFile(services, record.id, record.project, record)
+    const bytes = new Uint8Array(await (await buildProjectFile(file)).arrayBuffer())
+    const loaded = await loadProjectFile(bytes)
     assert.equal(fingerprintProject(loaded.project), fingerprintProject(normalizeProject(record.project)))
-    const first = await writer.projects.importProject(loaded.project, { snapshots: loaded.snapshots })
-    const second = await writer.projects.importProject(loaded.project, { snapshots: loaded.snapshots })
-    assert.notEqual(first.id, second.id)
-    assert.notEqual(first.project.metadata.createdAt, second.project.metadata.createdAt)
+    const first = await importProjectFile(services, bytes)
+    const second = await importProjectFile(services, bytes)
+    assert.notEqual(first.record.id, second.record.id)
+    assert.notEqual(first.record.project.metadata.createdAt, second.record.project.metadata.createdAt)
+    // A zip with only a project in it, and no ascrivia.json saying what it is, isn't an Ascrivia file.
+    const bare = new JSZip()
+    bare.file("project.json", JSON.stringify(record.project))
+    const bareBytes = await bare.generateAsync({ type: "uint8array" })
+    await assert.rejects(() => importProjectFile(services, bareBytes), /isn't an Ascrivia project file/)
+    await assert.rejects(() => importProjectFile(services, new Uint8Array([1, 2, 3])), /isn't an Ascrivia project file/)
+  })
+
+  await test("a series moves to another circle in .ascrivia files and comes back as it was", async () => {
+    // A 1x1 PNG, for the cover.
+    const png = Uint8Array.from(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64"))
+    const at = "2026-11-01T10:00:00.000Z"
+    const sheet = (id: string, name: string) => ({ id, type: "character" as const, name, aliases: [], summary: `${name}, as the books have them.`, notes: "", createdAt: at, updatedAt: at })
+
+    const here = await createWorld(false)
+    const ada = await here.signUp("Ada", "ada")
+    const book = projectWithChapters("The Salt Orchard", [{ title: "One", html: "<p>" + "word ".repeat(40) + "</p>" }])
+    book.entities = { "ent-mira": sheet("ent-mira", "Mira") }
+    book.settings.targetsSettings.dailyWordHistory = { "2026-10-30": 40 }
+    const first = await ada.projects.importProject(book)
+    const second = await ada.projects.importProject(projectWithChapters("The Salt Winter", [{ title: "One", html: "<p>Snow.</p>" }]))
+    const series = await ada.projects.saveSeries({ name: "Salt", projectIds: [first.id, second.id] })
+    await ada.projects.saveSeriesEntity(series.id, sheet("ent-gate", "The Gate"))
+    await ada.projects.addSnapshots(first.id, [{ documentId: "doc-0", snapshot: { id: "s1", createdAt: at, contentHash: "h1", content: "<p>An earlier draft.</p>", wordCount: 3, trigger: "manual" } }])
+    await ada.community.setDraftComplete(first.id, true)
+    const cover = await ada.community.saveImage(new Blob([png], { type: "image/png" }), { width: 1, height: 1 }, "cover")
+    await ada.projects.setCover(first.id, cover)
+
+    const out = { projects: ada.projects, community: ada.community }
+    const fileOf = async (projectId: string) => {
+      const record = await ada.projects.get(projectId)
+      const { file, missing } = await collectProjectFile(out, projectId, record.project, record)
+      assert.deepEqual(missing, [])
+      return { record, bytes: new Uint8Array(await (await buildProjectFile(file)).arrayBuffer()) }
+    }
+    const firstFile = await fileOf(first.id)
+    const secondFile = await fileOf(second.id)
+
+    // Another circle, with its own database, and the books brought in last one first.
+    const there = await createWorld(false)
+    const ada2 = await there.signUp("Ada", "ada")
+    const into = { projects: ada2.projects, community: ada2.community }
+    const secondThere = await importProjectFile(into, secondFile.bytes)
+    const firstThere = await importProjectFile(into, firstFile.bytes)
+    assert.deepEqual([firstThere.missing, secondThere.missing], [[], []])
+
+    const moved = await ada2.projects.get(firstThere.record.id)
+    assert.equal(fingerprintProject(moved.project), fingerprintProject(normalizeProject(firstFile.record.project)), "the writing, story bible and settings are the same")
+    assert.equal(moved.project.entities["ent-mira"]?.name, "Mira")
+    assert.deepEqual(moved.project.settings.targetsSettings.dailyWordHistory, { "2026-10-30": 40 })
+    assert.equal(moved.draftCompleteAt, firstFile.record.draftCompleteAt)
+    assert.equal(moved.importedWords, firstFile.record.importedWords)
+    assert.equal((await ada2.projects.getSnapshot(moved.id, "doc-0", "s1"))?.content, "<p>An earlier draft.</p>")
+    assert.ok(moved.coverMediaId)
+    assert.deepEqual(new Uint8Array(await (await ada2.community.getImage(moved.coverMediaId!))!.arrayBuffer()), png)
+
+    // Both books are in one series, in their order, with the series' story bible.
+    const seriesThere = await ada2.projects.listSeries()
+    assert.equal(seriesThere.length, 1)
+    assert.equal(seriesThere[0].name, "Salt")
+    assert.deepEqual(seriesThere[0].projectIds, [firstThere.record.id, secondThere.record.id])
+    assert.equal(seriesThere[0].entities["ent-gate"]?.name, "The Gate")
   })
 
   await test("moving browser drafts keeps their identity and counts their earlier words once", async () => {
@@ -782,8 +844,8 @@ async function main() {
     assert.equal(counted.longestSprintMinutes, 30)
     assert.equal(counted.lateNightSprints, 1)
     // A save missing the parts every screen reads is refused, so the project list still loads.
-    await expectError(() => ada.projects.save(record.id, { metadata: null } as unknown as QuillProject, { baseRevision: record.revision }), "invalid")
-    await expectError(() => ada.projects.importProject({} as QuillProject), "invalid")
+    await expectError(() => ada.projects.save(record.id, { metadata: null } as unknown as AscriviaProject, { baseRevision: record.revision }), "invalid")
+    await expectError(() => ada.projects.importProject({} as AscriviaProject), "invalid")
     assert.ok((await ada.projects.list()).length > 0)
     const renamed = await ada.projects.rename(record.id, "y".repeat(5000))
     assert.equal(renamed.name.length, 200)
@@ -2070,7 +2132,7 @@ async function main() {
       const work = await db.get<{ id: string; chapters: { html: string }[] }>("published", id)
       assert.ok(work && !work.chapters.some((chapter) => chapter.html.includes("never shared")))
     }
-    const record = await db.get<{ id: string; project: QuillProject }>("projects", "demo_prj_theo")
+    const record = await db.get<{ id: string; project: AscriviaProject }>("projects", "demo_prj_theo")
     assert.ok(record)
     assert.ok(!buildShareBook(record.project, null).chapters.some((chapter) => chapter.html.includes("never shared")))
   })
@@ -2749,7 +2811,7 @@ async function main() {
     // Their own saves change the writing, but never remove a page or rename the book, whatever they send.
     const held = await maya.projects.get(record.id)
     const every = Object.keys(held.project.documents)
-    const saving = (project: QuillProject, documentIds: string[]) => () => maya.projects.saveChanges(record.id, { project, documentIds }, { baseRevision: held.revision })
+    const saving = (project: AscriviaProject, documentIds: string[]) => () => maya.projects.saveChanges(record.id, { project, documentIds }, { baseRevision: held.revision })
     await expectError(saving({ ...held.project, documents: {} }, []), "forbidden")
     await expectError(saving({ ...held.project, metadata: { ...held.project.metadata, name: "Mine now" }, documents: {} }, every), "forbidden")
     await saving({ ...held.project, documents: {} }, every)()

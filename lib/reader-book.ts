@@ -1,7 +1,7 @@
 import sanitizeHtml from "sanitize-html"
 import { APP_NAME, STORAGE_KEYS, readLocalStorage } from "./brand"
 import { getCompilePreset, isSectionIncludedByPreset, normalizeSectionType } from "./compile-pipeline"
-import type { CompilePreset, QuillProject, TreeNode } from "./project-types"
+import type { CompilePreset, AscriviaProject, TreeNode } from "./project-types"
 import { htmlToPlainText } from "./snapshot-utils"
 import { withoutPendingSuggestions } from "./suggestions"
 
@@ -225,7 +225,7 @@ const importedSanitizeOptions: sanitizeHtml.IOptions = {
 
 export const sanitizeImportedHtml = (html: string): string => (html ? sanitizeHtml(html, importedSanitizeOptions) : "")
 
-export const getReaderPreset = (project: QuillProject): CompilePreset => {
+export const getReaderPreset = (project: AscriviaProject): CompilePreset => {
   const presets = project.settings.compilePresets || []
   const ebook = presets.find((preset) => preset.id === "preset-ebook-epub")
   if (ebook) return ebook
@@ -306,7 +306,7 @@ const showPictures = (book: ReaderBook, html: string): string =>
     return `<img class="reader-picture" src="${escapeHtml(url)}" alt="${picture.alt}" loading="lazy" decoding="async"${style}>`
   })
 
-export const buildReaderBook = (project: QuillProject): ReaderBook => {
+export const buildReaderBook = (project: AscriviaProject): ReaderBook => {
   const preset = getReaderPreset(project)
   const drafts: { id: string; title: string; scenes: { title: string; html: string }[] }[] = []
 

@@ -10,7 +10,7 @@
 import type { Schema } from "@tiptap/pm/model"
 import { Awareness } from "y-protocols/awareness"
 import * as Y from "yjs"
-import type { Collection, DocumentData, ProjectSettings, QuillProject, StoryEntity, TreeNode, WritingDay } from "../project-types"
+import type { Collection, DocumentData, ProjectSettings, AscriviaProject, StoryEntity, TreeNode, WritingDay } from "../project-types"
 import { RoomConnection, type RoomStatus } from "./connection"
 import {
   DOCUMENT_FIELDS,
@@ -86,7 +86,7 @@ export interface LocalProjectState {
 export interface CollabSessionOptions {
   me: RoomUser
   // The account's saved copy, used to fill an empty room or bring an out-of-date one up to date.
-  saved: { project: QuillProject; revision: number }
+  saved: { project: AscriviaProject; revision: number }
   local: LocalSettings
   socketUrl: (ticket: string) => string
   getTicket: () => Promise<string>
@@ -126,8 +126,8 @@ export class CollabSession {
   private readonly options: CollabSessionOptions
   private hello: Extract<ServerRoomMessage, { t: "hello" }> | null = null
   private phase: "joining" | "loading" | "ready" = "joining"
-  private readyProject: QuillProject | null = null
-  private readyWaiters: { resolve: (project: QuillProject) => void; reject: (error: Error) => void }[] = []
+  private readyProject: AscriviaProject | null = null
+  private readyWaiters: { resolve: (project: AscriviaProject) => void; reject: (error: Error) => void }[] = []
 
   // Each entry's value as JSON, as this writer last knew it, and the object last pushed for it.
   private readonly known = new Map<string, string>()
@@ -181,7 +181,7 @@ export class CollabSession {
   /* ---------- joining ------------------------------------------------------------------------ */
 
   // The room's project once this writer is in, filled from the saved copy if the room was empty.
-  ready(): Promise<QuillProject> {
+  ready(): Promise<AscriviaProject> {
     if (this.readyProject) return Promise.resolve(this.readyProject)
     return new Promise((resolve, reject) => this.readyWaiters.push({ resolve, reject }))
   }
@@ -628,7 +628,7 @@ export class CollabSession {
   }
 
   // The whole project as the room has it right now.
-  readProject(): QuillProject {
+  readProject(): AscriviaProject {
     return readProject(this.doc, this.schema, this.options.local)
   }
 

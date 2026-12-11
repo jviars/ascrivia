@@ -2,7 +2,7 @@
 // built, whatever the project's compile presets say, and a share can be narrowed to chosen chapters.
 
 import { normalizeSectionType } from "../compile-pipeline"
-import type { QuillProject, TreeNode } from "../project-types"
+import type { AscriviaProject, TreeNode } from "../project-types"
 import { buildReaderBook, READER_COVER_ID, type ReaderBook, type ReaderChapter } from "../reader-book"
 
 export interface ShareableChapter {
@@ -11,20 +11,20 @@ export interface ShareableChapter {
   wordCount: number
 }
 
-const isPrivateNode = (node: TreeNode, project: QuillProject): boolean => {
+const isPrivateNode = (node: TreeNode, project: AscriviaProject): boolean => {
   const sectionType = normalizeSectionType(node)
   if (sectionType === "notes" || sectionType === "research") return true
   return node.type === "document" && Boolean(project.documents[node.id]?.research)
 }
 
-const prunePrivateNodes = (nodes: TreeNode[], project: QuillProject): TreeNode[] => {
+const prunePrivateNodes = (nodes: TreeNode[], project: AscriviaProject): TreeNode[] => {
   return nodes
     .filter((node) => !isPrivateNode(node, project))
     .map((node) => (node.children ? { ...node, children: prunePrivateNodes(node.children, project) } : node))
 }
 
-export const buildShareBook = (project: QuillProject, chapterIds: string[] | null): ReaderBook => {
-  const pruned: QuillProject = { ...project, treeStructure: prunePrivateNodes(project.treeStructure, project) }
+export const buildShareBook = (project: AscriviaProject, chapterIds: string[] | null): ReaderBook => {
+  const pruned: AscriviaProject = { ...project, treeStructure: prunePrivateNodes(project.treeStructure, project) }
   const book = buildReaderBook(pruned)
   if (!chapterIds) return book
   const allowed = new Set(chapterIds)
@@ -34,7 +34,7 @@ export const buildShareBook = (project: QuillProject, chapterIds: string[] | nul
   }
 }
 
-export const listShareableChapters = (project: QuillProject): ShareableChapter[] => {
+export const listShareableChapters = (project: AscriviaProject): ShareableChapter[] => {
   return buildShareBook(project, null)
     .chapters.filter((chapter) => chapter.kind === "chapter")
     .map((chapter) => ({ id: chapter.id, title: chapter.title, wordCount: chapter.wordCount }))

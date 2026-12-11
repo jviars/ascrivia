@@ -31,7 +31,7 @@ import { addMark, editMark, MARK_NOTE_MAX, MARK_QUOTE_MAX, removeMark, type Libr
 import { notifyFailure } from "@/lib/notify"
 import { markSearchHit, searchBook, SEARCH_LIMIT, SEARCH_MIN, type ReaderSearchHit } from "@/lib/reader-search"
 import { cn } from "@/lib/utils"
-import type { QuillProject } from "@/lib/project-types"
+import type { AscriviaProject } from "@/lib/project-types"
 import { remotePlace, type LibraryPlace } from "@/components/library/use-library-place"
 import { RATES, useSpeech } from "@/components/read-aloud-speech"
 import { lightSentence, pageOf, pageSentences, resumeAt } from "@/components/reader/listen"
@@ -71,7 +71,7 @@ export interface ReaderNote {
 
 // The reader opens a project the writer owns, or a book built elsewhere (a friend's shared
 // manuscript, a published book). progressKey keeps each book's reading position apart.
-type EReaderSource = { project: QuillProject } | { book: ReaderBook; progressKey: string }
+type EReaderSource = { project: AscriviaProject } | { book: ReaderBook; progressKey: string }
 
 type EReaderProps = EReaderSource & {
   onClose: () => void
@@ -235,7 +235,7 @@ export function EReader(props: EReaderProps) {
   const sourceProject = "project" in props ? props.project : null
   const sourceBook = "book" in props ? props.book : null
   const progressKey = "progressKey" in props ? props.progressKey : null
-  const book = useMemo(() => sourceBook ?? buildReaderBook(sourceProject as QuillProject), [sourceBook, sourceProject])
+  const book = useMemo(() => sourceBook ?? buildReaderBook(sourceProject as AscriviaProject), [sourceBook, sourceProject])
   // Reading position is saved per project, or per book for shared and published copies.
   const project = useMemo(
     () => sourceProject ?? { metadata: { name: book.title, createdAt: progressKey ?? book.title } },

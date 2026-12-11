@@ -267,7 +267,7 @@ export function CompactWorkspace({
                 </DropdownMenuItem>
                 <DropdownMenuItem onClick={onImportProject}>
                   <FileUp className="mr-2 h-4 w-4" />
-                  Import .quill file
+                  Import a backup (.ascrivia)
                 </DropdownMenuItem>
                 <DropdownMenuItem onClick={onImportDocx}>
                   <FileUp className="mr-2 h-4 w-4" />

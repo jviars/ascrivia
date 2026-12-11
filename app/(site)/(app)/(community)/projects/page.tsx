@@ -22,7 +22,7 @@ import { useCloudQuery } from "@/hooks/use-cloud-query"
 import { getCommunity, getProjectStore } from "@/lib/cloud/client"
 import type { ProjectSummary } from "@/lib/cloud/projects"
 import { formatRelativeTime } from "@/lib/community/text"
-import { downloadProjectBackup, loadProjectZip } from "@/lib/project-io"
+import { describeParts, downloadProjectFile, importProjectFile, PROJECT_FILE_EXTENSION } from "@/lib/project-io"
 import { importScrivener, scrivenerFilesFromFolder, scrivenerFilesFromZip, type ScrivenerFiles } from "@/lib/scrivener-import"
 import { notifyFailure, notifySuccess } from "@/lib/notify"
 import { cn } from "@/lib/utils"
@@ -61,9 +61,9 @@ export default function ProjectsPage() {
   const importFile = async (file: File | undefined) => {
     if (!file) return
     try {
-      const { project, snapshots } = await loadProjectZip(file)
-      const record = await store.importProject(project, { snapshots })
-      notifySuccess(`Imported “${record.project.metadata.name}”.`)
+      const { record, missing } = await importProjectFile({ projects: store, community: getCommunity() }, file)
+      const name = record.project.metadata.name
+      notifySuccess(missing.length === 0 ? `Imported “${name}”.` : `Imported “${name}”, without ${describeParts(missing)}, which couldn't be added just now.`)
     } catch (caught) {
       notifyFailure(caught, "Could not import that file.")
     }
@@ -85,8 +85,9 @@ export default function ProjectsPage() {
 
   const backup = async (projectId: string) => {
     try {
-      const [record, snapshots] = await Promise.all([store.get(projectId), store.exportSnapshots(projectId)])
-      await downloadProjectBackup(record.project, snapshots)
+      const record = await store.get(projectId)
+      const missing = await downloadProjectFile({ projects: store, community: getCommunity() }, projectId, record.project, record)
+      if (missing.length > 0) notifySuccess(`Downloaded “${record.project.metadata.name}” without ${describeParts(missing)}, which couldn't be read just now.`)
     } catch (caught) {
       notifyFailure(caught, "Could not download a backup.")
     }
@@ -220,7 +221,7 @@ export default function ProjectsPage() {
                   <DropdownMenuSeparator />
                   <DropdownMenuItem onSelect={() => fileInputRef.current?.click()}>
                     <Download className="mr-2 h-4 w-4" />
-                    An Ascrivia backup (.quill)
+                    An Ascrivia backup (.ascrivia)
                   </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
@@ -237,7 +238,7 @@ export default function ProjectsPage() {
       <input
         ref={fileInputRef}
         type="file"
-        accept=".quill"
+        accept={PROJECT_FILE_EXTENSION}
         className="hidden"
         onChange={(event) => {
           void importFile(event.target.files?.[0])

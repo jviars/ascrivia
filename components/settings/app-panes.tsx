@@ -324,11 +324,11 @@ export function ProjectsPane({ currentProjectId, onOpenProject, onDownloadBackup
           })
         )}
       </SettingsSection>
-      <SettingsSection title="Backups" description="Download this project as a .quill file to keep a copy of your own. You can import it again from Your Projects.">
+      <SettingsSection title="Backups" description="Download this project as a .ascrivia file: its pages and their history, notes, research, story bible, series, book design and cover. Keep it as your own copy, or import it from Your Projects here or in another Ascrivia circle.">
         <div className="flex flex-wrap gap-2 p-3">
           <Button type="button" variant="outline" onClick={onDownloadBackup}>
             <Download className="mr-2 h-4 w-4" />
-            Download backup (.quill)
+            Download backup (.ascrivia)
           </Button>
           <Button type="button" variant="ghost" asChild>
             <Link href="/projects">

@@ -6,7 +6,7 @@ import { applyRemoteDocuments, applyRemoteEntities, applyRemoteSettings } from "
 import type { RoomUser } from "../../lib/collab/protocol"
 import { CollabSession, type LocalProjectState, type RemoteChange } from "../../lib/collab/session"
 import { fingerprintProject } from "../../lib/project-fingerprint"
-import { createEmptyProject, extractCurrentProject, normalizeProject, type QuillProject } from "../../lib/project-types"
+import { createEmptyProject, extractCurrentProject, normalizeProject, type AscriviaProject } from "../../lib/project-types"
 
 type Check = (name: string, run: () => Promise<void> | void) => Promise<void>
 
@@ -22,9 +22,9 @@ class Desk {
   state!: LocalProjectState
   session: CollabSession
   changes: RemoteChange[] = []
-  private base: QuillProject
+  private base: AscriviaProject
 
-  constructor(helpers: Helpers, room: string, user: RoomUser, saved: { project: QuillProject; revision: number }) {
+  constructor(helpers: Helpers, room: string, user: RoomUser, saved: { project: AscriviaProject; revision: number }) {
     this.base = saved.project
     this.session = new CollabSession({
       me: user,
@@ -68,7 +68,7 @@ class Desk {
     this.session.pushLocal(this.state)
   }
 
-  project(): QuillProject {
+  project(): AscriviaProject {
     const project = extractCurrentProject(
       this.base,
       this.state.name,

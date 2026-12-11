@@ -517,8 +517,10 @@ maker included, so backups are yours to keep. Be clear about what protects what:
   they're no help if the project or the account is lost. Without the Backups app, a deleted project
   takes the writing with it.
 - **Every writer can keep their own copies**, on any plan: in the editor's settings, under **Your
-  projects**, **Download backup** saves a project and its history as a `.quill` file, and it can be
-  imported again from the same place. Ask everyone to do this for what matters, now and then.
+  projects**, **Download backup** saves a project as a `.ascrivia` file: its writing and history, story
+  bible, series with the series' bible, book design and cover. It imports again from **Projects** →
+  **Import**, here or in another circle, so it's also how a writer moves a project to a new circle.
+  Ask everyone to do this for what matters, now and then.
 - **The owner can copy the whole database by hand** with `pg_dump`, below. That holds every writer's
   writing and images, and the accounts.
 

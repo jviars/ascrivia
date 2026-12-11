@@ -5,7 +5,7 @@
 // projects, from a .zip of the .scriv folder or from the folder itself.
 
 import JSZip from "jszip"
-import { createEmptyProject, normalizeProject, type DocumentData, type QuillProject, type SectionType, type TreeNode } from "./project-types"
+import { createEmptyProject, normalizeProject, type DocumentData, type AscriviaProject, type SectionType, type TreeNode } from "./project-types"
 import { rtfToHtml, rtfToPlainText } from "./rtf"
 import { childElement, childElements, childText, parseXml, type XmlElement } from "./simple-xml"
 import { computeWordCountFromHtml } from "./snapshot-utils"
@@ -17,7 +17,7 @@ export interface ScrivenerFiles {
 }
 
 export interface ScrivenerImport {
-  project: QuillProject
+  project: AscriviaProject
   documentCount: number
   wordCount: number
   // Binder items Ascrivia can't hold yet, such as PDFs, images and web pages in Research.

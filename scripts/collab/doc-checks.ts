@@ -8,7 +8,7 @@ import * as Y from "yjs"
 import * as docs from "../../lib/collab/project-doc"
 import { fragmentToHtml, htmlToNode, manuscriptSchema } from "../../lib/collab/schema"
 import { fingerprintProject } from "../../lib/project-fingerprint"
-import { createEmptyProject, normalizeProject, type QuillProject, type TreeNode } from "../../lib/project-types"
+import { createEmptyProject, normalizeProject, type AscriviaProject, type TreeNode } from "../../lib/project-types"
 
 type Check = (name: string, run: () => Promise<void> | void) => Promise<void>
 
@@ -143,7 +143,7 @@ export async function runCollabDocChecks(check: Check) {
     const heading = fragment.get(0) as InstanceType<typeof Y.XmlElement>
     const place = Y.createRelativePositionFromTypeIndex(heading.get(0) as InstanceType<typeof Y.XmlText>, 3)
 
-    const newer = structuredClone(project) as QuillProject
+    const newer = structuredClone(project) as AscriviaProject
     newer.documents[firstId].content = asEditorSaves(RICH_PAGE.replace("After the break.", "After the long break."))
     // A page's status lives in its metadata; normalizing a project copies it from there.
     newer.documents[firstId].metadata = { ...newer.documents[firstId].metadata, status: "revised" }
@@ -164,7 +164,7 @@ export async function runCollabDocChecks(check: Check) {
     const room = new Y.Doc()
     Y.applyUpdate(room, docs.loadUpdate(project, schema))
     const [firstId] = Object.keys(project.documents)
-    const smaller = structuredClone(project) as QuillProject
+    const smaller = structuredClone(project) as AscriviaProject
     const without = (nodes: TreeNode[]): TreeNode[] =>
       nodes.filter((node) => node.id !== firstId).map((node) => (node.children ? { ...node, children: without(node.children) } : node))
     smaller.treeStructure = without(smaller.treeStructure)

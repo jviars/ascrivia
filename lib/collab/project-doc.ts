@@ -15,7 +15,7 @@ import {
   type DocumentComment,
   type DocumentData,
   type ProjectSettings,
-  type QuillProject,
+  type AscriviaProject,
   type StoryEntity,
   type TargetsSettings,
   type TreeNode,
@@ -155,7 +155,7 @@ export const documentEntries = (documentId: string, document: DocumentData, into
 }
 
 // Everything but the pages' text and the word tallies.
-export const projectEntries = (project: QuillProject): Map<string, unknown> => {
+export const projectEntries = (project: AscriviaProject): Map<string, unknown> => {
   const entries = new Map<string, unknown>([
     [keys.name, project.metadata.name],
     [keys.createdAt, project.metadata.createdAt],
@@ -255,7 +255,7 @@ const sameJson = (left: unknown, right: unknown) => left === right || JSON.strin
 // Makes the room's document hold this project: its entries, its word tallies and every page.
 // Fills an empty room, and brings an out-of-date one up to the saved copy, changing only what
 // differs. Pass the origin the change should carry.
-export const writeProject = (doc: Y.Doc, project: QuillProject, schema: Schema, origin?: unknown) => {
+export const writeProject = (doc: Y.Doc, project: AscriviaProject, schema: Schema, origin?: unknown) => {
   const map = doc.getMap<unknown>(PROJECT_MAP)
   const wanted = projectEntries(project)
   for (const [key, tally] of baseWordEntries(project.settings.targetsSettings)) wanted.set(key, tally)
@@ -315,7 +315,7 @@ export const readDocumentMeta = (map: Y.Map<unknown>, documentId: string): Parti
 
 // The room's document as a project. `local` is the writer's own light or dark mode and type size,
 // which a room doesn't share.
-export const readProject = (doc: Y.Doc, schema: Schema, local: LocalSettings): QuillProject => {
+export const readProject = (doc: Y.Doc, schema: Schema, local: LocalSettings): AscriviaProject => {
   const map = doc.getMap<unknown>(PROJECT_MAP)
   const now = new Date().toISOString()
   const documentIds = new Set<string>()
@@ -366,7 +366,7 @@ export const readProject = (doc: Y.Doc, schema: Schema, local: LocalSettings): Q
 // The update that would make the room hold this project, worked out on a copy so the room's own
 // document only changes if the room takes it. Starts from `current` (what this browser has synced),
 // or from nothing for an empty room.
-export const loadUpdate = (project: QuillProject, schema: Schema, current?: Y.Doc): Uint8Array => {
+export const loadUpdate = (project: AscriviaProject, schema: Schema, current?: Y.Doc): Uint8Array => {
   const scratch = new Y.Doc()
   if (current) Y.applyUpdate(scratch, Y.encodeStateAsUpdate(current))
   writeProject(scratch, project, schema)

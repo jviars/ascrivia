@@ -7,7 +7,7 @@
 // dropped, restored or imported. Profiles still show every word written.
 
 import { normalizeSectionType } from "../compile-pipeline"
-import type { QuillProject, TreeNode } from "../project-types"
+import type { AscriviaProject, TreeNode } from "../project-types"
 
 export interface ProjectWritingStats {
   wordsWritten: number
@@ -24,20 +24,20 @@ const sumHistory = (history: Record<string, number> | undefined): number => {
   return Object.values(history).reduce((total, words) => total + (Number.isFinite(words) && words > 0 ? words : 0), 0)
 }
 
-const isManuscriptNode = (node: TreeNode, project: QuillProject): boolean => {
+const isManuscriptNode = (node: TreeNode, project: AscriviaProject): boolean => {
   const sectionType = normalizeSectionType(node)
   if (sectionType === "notes" || sectionType === "research") return false
   return !(node.type === "document" && project.documents[node.id]?.research)
 }
 
-const wordsUnder = (node: TreeNode, project: QuillProject): number => {
+const wordsUnder = (node: TreeNode, project: AscriviaProject): number => {
   if (!isManuscriptNode(node, project)) return 0
   if (node.type === "document") return project.documents[node.id]?.wordCount || 0
   return (node.children ?? []).reduce((total, child) => total + wordsUnder(child, project), 0)
 }
 
 // The longest chapter: a folder's manuscript words, or a document that stands on its own.
-const largestChapter = (nodes: TreeNode[], project: QuillProject): number => {
+const largestChapter = (nodes: TreeNode[], project: AscriviaProject): number => {
   let largest = 0
   for (const node of nodes) {
     if (!isManuscriptNode(node, project)) continue
@@ -53,7 +53,7 @@ const largestChapter = (nodes: TreeNode[], project: QuillProject): number => {
 
 // The words by day one writer is credited with in a project: for its owner, everything but what
 // co-writers added; for a co-writer, only their own.
-export const writerHistory = (project: QuillProject, writer?: { id: string; owns: boolean }): Record<string, number> => {
+export const writerHistory = (project: AscriviaProject, writer?: { id: string; owns: boolean }): Record<string, number> => {
   const targets = project.settings?.targetsSettings
   const history = targets?.dailyWordHistory ?? {}
   const byWriter = targets?.wordsByWriter
@@ -74,7 +74,7 @@ export const writerHistory = (project: QuillProject, writer?: { id: string; owns
 // The words by day one writer typed in a project. Split between co-writers the same way as
 // writerHistory, from typedByWriter; projects written together before that was kept credit their
 // owner with all of it.
-export const writerTypedHistory = (project: QuillProject, writer?: { id: string; owns: boolean }): Record<string, number> => {
+export const writerTypedHistory = (project: AscriviaProject, writer?: { id: string; owns: boolean }): Record<string, number> => {
   const targets = project.settings?.targetsSettings
   const typed: Record<string, number> = {}
   for (const [day, entry] of Object.entries(targets?.writingRecord ?? {})) {
@@ -100,7 +100,7 @@ export const writerTypedHistory = (project: QuillProject, writer?: { id: string;
 // importedWords is what a project already held when it was brought into the account,
 // so writing done before Ascrivia counted daily words still counts once.
 export const projectWritingStats = (
-  project: QuillProject,
+  project: AscriviaProject,
   importedWords = 0,
   writer?: { id: string; owns: boolean },
 ): ProjectWritingStats => {
@@ -123,7 +123,7 @@ export const projectWritingStats = (
   }
 }
 
-export const combineWritingStats = (entries: { project: QuillProject; importedWords?: number; writer?: { id: string; owns: boolean } }[]) => {
+export const combineWritingStats = (entries: { project: AscriviaProject; importedWords?: number; writer?: { id: string; owns: boolean } }[]) => {
   let wordsWritten = 0
   let largestChapterWords = 0
   let typedWords = 0
@@ -143,7 +143,7 @@ export const combineWritingStats = (entries: { project: QuillProject; importedWo
 }
 
 // Words a project holds that its history doesn't explain. Recorded once, on import.
-export const unexplainedWords = (project: QuillProject): number => {
+export const unexplainedWords = (project: AscriviaProject): number => {
   const current = Object.values(project.documents || {}).reduce((total, document) => total + (document?.wordCount || 0), 0)
   return Math.max(0, current - sumHistory(project.settings?.targetsSettings?.dailyWordHistory))
 }

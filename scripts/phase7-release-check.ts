@@ -11,7 +11,7 @@ import {
   extractCurrentProject,
   normalizeProject,
   type DocumentData,
-  type QuillProject,
+  type AscriviaProject,
   type TreeNode,
 } from "../lib/project-types"
 import { buildCompileBundle, type CompileSegment } from "../lib/compile-pipeline"
@@ -95,7 +95,7 @@ const createDocument = (
   }
 }
 
-const createCompileFixture = (): QuillProject => {
+const createCompileFixture = (): AscriviaProject => {
   const project = createEmptyProject("Compile Regression")
 
   const tree: TreeNode[] = [
@@ -190,7 +190,7 @@ const createCompileFixture = (): QuillProject => {
 }
 
 // Chapters whose only document is named after the chapter, with text that opens on the title too.
-const createChapterTitleFixture = (): QuillProject => {
+const createChapterTitleFixture = (): AscriviaProject => {
   const project = createEmptyProject("Lucy")
   const chapter = (id: string, label: string, children: TreeNode[]): TreeNode => ({
     id,
@@ -761,20 +761,27 @@ const runSaveReliabilityChecklist = async (): Promise<SectionSummary> => {
   )
 
   results.push(
-    await runTest(".quill backups download and load back the same project", async () => {
+    await runTest(".ascrivia files download and load back the same project", async () => {
       const projectIOModule = moduleExports<typeof import("../lib/project-io")>(await import(`../lib/project-io.ts?stability=${Date.now()}`))
 
       const project = createEmptyProject("Reliability Project")
       const [pageId] = Object.keys(project.documents)
       const snapshot = { id: "snapshot-1", createdAt: "2026-10-01T09:00:00.000Z", contentHash: "h1", content: "<p>Before</p>", wordCount: 1, trigger: "manual" as const }
-      const zip = await projectIOModule.buildProjectZip(project, [{ documentId: pageId, snapshot }])
-      const loaded = await projectIOModule.loadProjectZip(new Uint8Array(await zip.arrayBuffer()))
+      const zip = await projectIOModule.buildProjectFile({ project, snapshots: [{ documentId: pageId, snapshot }], draftCompleteAt: null, importedWords: 0, cover: null, series: null })
+      const loaded = await projectIOModule.loadProjectFile(new Uint8Array(await zip.arrayBuffer()))
       assert.equal(loaded.project.metadata.name, "Reliability Project")
       assert.equal(loaded.project.metadata.createdAt, project.metadata.createdAt)
       // Snapshots travel inside their pages in the file and come back out apart from the project.
       assert.equal("snapshots" in loaded.project.documents[pageId], false)
       assert.deepEqual(loaded.snapshots, [{ documentId: pageId, snapshot }])
-      await assert.rejects(() => projectIOModule.loadProjectZip(new Uint8Array([1, 2, 3])))
+      await assert.rejects(() => projectIOModule.loadProjectFile(new Uint8Array([1, 2, 3])))
+      // Projects are .ascrivia files, and the import pickers take nothing else.
+      assert.equal(projectIOModule.PROJECT_FILE_EXTENSION, ".ascrivia")
+      assert.equal(projectIOModule.projectFileName("A/B: C"), "A B C.ascrivia")
+      for (const file of ["components/writing-app.tsx", "app/(site)/(app)/(community)/projects/page.tsx"]) {
+        const source = readFileSync(resolve(process.cwd(), file), "utf8")
+        assert.equal(source.includes("accept={PROJECT_FILE_EXTENSION}"), true, `${file} takes files by PROJECT_FILE_EXTENSION`)
+      }
     }),
   )
 

@@ -16,7 +16,7 @@ import { PDFDocument, StandardFonts, type PDFFont } from "pdf-lib"
 import { bookBlocksFromHtml, type BookBlock, type BookRun } from "./book-html"
 import { buildCompileSegments, segmentText, type CompileSegment } from "./compile-pipeline"
 import { embedBookPdfFonts } from "./pdf-layout"
-import { getDefaultCompilePresets, type QuillProject } from "./project-types"
+import { getDefaultCompilePresets, type AscriviaProject } from "./project-types"
 
 export interface SubmissionContact {
   // The writer's own name, for the contact block and the page headers.
@@ -89,7 +89,7 @@ export const roundedWordCount = (words: number): string => {
 const SUBMISSION_PRESET_ID = "submission-manuscript"
 
 // The book's text through the compile pipeline, without front matter, back matter, notes or research.
-export const submissionSegments = (project: QuillProject): CompileSegment[] => {
+export const submissionSegments = (project: AscriviaProject): CompileSegment[] => {
   const base = project.settings.compilePresets.find((preset) => preset.id === "preset-manuscript-docx") ?? getDefaultCompilePresets()[0]
   const preset = {
     ...base,

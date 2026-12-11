@@ -4,6 +4,11 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Changed
+- A project downloads as a `.ascrivia` file that holds all of it, so it can be imported into another Ascrivia circle, on another Railway account, and come back as it was. Beside the writing (its pages, binder, notes, research, story bible, collections, settings, book design and writing record, and every page's snapshots) it carries the cover picture, the series the book is in with that series' story bible and the book's place in it, when the draft was marked complete, and the words the project held when it first came into an account. Importing one puts the book back in its series: the same series, one of the writer's with the same name (so a series' books brought into a new circle one by one gather in one series, in their order), or a new one. A part that can't be read or put back just then is named in the notice, and the rest still comes.
+- **Download a backup (.ascrivia)** is in the project's **…** menu, **Download backup (.ascrivia)** in Settings → Your projects, and **An Ascrivia backup (.ascrivia)** in Projects → Import, with **Import a backup (.ascrivia)** in the project's menu and on a phone. The import pickers take only `.ascrivia` files, and a file that isn't one says so: "That isn't an Ascrivia project file."
+- The README and docs/deploying.md say what a `.ascrivia` file holds, and that it moves a project to another circle.
+
 ## [0.1.81] - 2026-12-10
 
 ### Added

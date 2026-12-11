@@ -10,7 +10,7 @@ import { ProjectStoreError } from "@/lib/cloud/projects"
 import { RoomAccessError } from "@/lib/collab/connection"
 import type { RoomRole } from "@/lib/collab/protocol"
 import { CollabSession, type Peer, type SessionStatus } from "@/lib/collab/session"
-import type { QuillProject } from "@/lib/project-types"
+import type { AscriviaProject } from "@/lib/project-types"
 
 export interface WritingRoom {
   session: CollabSession
@@ -31,7 +31,7 @@ export function useWritingRoom() {
   const roomRef = useRef<WritingRoom | null>(null)
 
   const join = useCallback(
-    async (projectId: string, saved: { project: QuillProject; revision: number }): Promise<{ project: QuillProject | null; role: RoomRole }> => {
+    async (projectId: string, saved: { project: AscriviaProject; revision: number }): Promise<{ project: AscriviaProject | null; role: RoomRole }> => {
       const access = await getCollab().openRoom(projectId)
       if (!access.together) return { project: null, role: access.role }
 

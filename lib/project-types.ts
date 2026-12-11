@@ -328,7 +328,7 @@ export interface Collection {
   updatedAt: string
 }
 
-export interface QuillProject {
+export interface AscriviaProject {
   metadata: {
     name: string
     version: string
@@ -1482,7 +1482,7 @@ export const normalizeSnapshot = (value: unknown, fallbackId: string, now = new 
   }
 }
 
-// Projects used to carry each page's snapshots inside the page, and .quill backups, copies kept on a
+// Projects used to carry each page's snapshots inside the page, and backups, copies kept on a
 // device and older browsers still do. This takes them out of a project as it arrived, before
 // normalizeProject (which leaves them out) sees it.
 export const extractEmbeddedSnapshots = (value: unknown): PageSnapshot[] => {
@@ -1500,7 +1500,7 @@ export const extractEmbeddedSnapshots = (value: unknown): PageSnapshot[] => {
   return found
 }
 
-export const normalizeProject = (value: unknown): QuillProject => {
+export const normalizeProject = (value: unknown): AscriviaProject => {
   const source = isRecord(value) ? value : {}
   const now = new Date().toISOString()
   const sourceMetadata = isRecord(source.metadata) ? source.metadata : {}
@@ -1584,7 +1584,7 @@ export const normalizeProject = (value: unknown): QuillProject => {
   }
 }
 
-export const createEmptyProject = (name: string): QuillProject => {
+export const createEmptyProject = (name: string): AscriviaProject => {
   const now = new Date().toISOString()
   const settings = getDefaultProjectSettings("system", "16")
   const defaults = createDefaultTreeAndDocs(name, settings, now)
@@ -1605,7 +1605,7 @@ export const createEmptyProject = (name: string): QuillProject => {
 }
 
 export const extractCurrentProject = (
-  currentProject: QuillProject | null,
+  currentProject: AscriviaProject | null,
   projectName: string,
   treeData: TreeNode[],
   documents: Record<string, DocumentData>,
@@ -1614,7 +1614,7 @@ export const extractCurrentProject = (
   nextSettings?: ProjectSettings,
   entities?: Record<string, StoryEntity>,
   collections?: Collection[],
-): QuillProject => {
+): AscriviaProject => {
   const now = new Date().toISOString()
 
   const baseSettings =

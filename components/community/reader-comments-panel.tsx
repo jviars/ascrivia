@@ -13,7 +13,7 @@ import { notifyError } from "@/lib/notify"
 import { cn } from "@/lib/utils"
 
 // Comments others in the circle left while reading a shared manuscript. They live with the share,
-// not inside the project, so the .quill file stays the writer's own.
+// not inside the project, so a backup stays the writer's own.
 export function ReaderCommentsPanel({ projectId, onShare }: { projectId: string; onShare: () => void }) {
   const [showResolved, setShowResolved] = useState(false)
   const { data, error } = useCloudQuery(() => getCommunity().listProjectComments(projectId), [projectId], {
